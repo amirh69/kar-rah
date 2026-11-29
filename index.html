@@ -170,15 +170,16 @@ code { direction: ltr; unicode-bidi: embed; background: var(--bg); padding: 0 6p
 <div id="toast" class="toast-wrap" role="status" aria-live="polite"></div>
 
 <script src="config.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="supabase.js"></script>
+<script>window.supabase || document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"><\/script>');</script>
 <script>
 (function () {
 'use strict';
 
 /* ====== 1) Paste your Supabase project URL and anon (public) key here (see README-fa.md) ====== */
 const CFG = window.KARRAH_CONFIG || {};
-const SUPABASE_URL = CFG.url || 'PASTE_SUPABASE_URL';
-const SUPABASE_KEY = CFG.key || 'PASTE_ANON_KEY';
+const SUPABASE_URL = String(CFG.url || 'PASTE_SUPABASE_URL').trim().replace(/^(https:\/\/[a-z0-9-]+\.supabase\.(co|in)).*$/i, '$1');
+const SUPABASE_KEY = String(CFG.key || 'PASTE_ANON_KEY').trim();
 /* Usernames become sign-in emails like ali@karrah.app. The domain does not need to exist. */
 const MAIL_DOMAIN = 'karrah.app';
 /* =========================================================================================== */
@@ -535,7 +536,7 @@ function nav() {
   })));
 }
 function statusLine() {
-  if (S.failed) return h('div', { class: 'banner' }, 'خواندن داده‌ها ممکن نشد. صفحه را دوباره باز کنید. اگر ادامه داشت، اجرای schema.sql را در Supabase بررسی کنید.');
+  if (S.failed) return h('div', { class: 'banner' }, 'خواندن داده‌ها ممکن نشد. صفحه را دوباره باز کنید. اگر ادامه داشت، اجرای schema.sql را در Supabase بررسی کنید.' + (S.failMsg ? ' (' + S.failMsg.slice(0, 140) + ')' : ''));
   if (S.slow && !S.live && S.me) return h('div', { class: 'banner' }, 'اتصال برقرار نشد. ممکن است آنچه می‌بینید قدیمی باشد.');
   if (S.live) return h('div', { class: 'status' }, h('span', { class: 'dot' }), 'همگام‌سازی زنده');
   return null;
@@ -1063,21 +1064,22 @@ function personRow(p) {
   const nameVal = S.drafts['rn' + p.id] == null ? p.name : S.drafts['rn' + p.id];
   const detailEl = open ? h('div', { class: 'detail' },
     h('p', { class: 'meta' }, 'نام کاربری: ', h('code', null, p.username || '-')),
-    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); renamePerson(p); } },
+    p.isOwner && !self ? h('p', { class: 'meta' }, 'این نفر مالک برنامه است. فقط خودش می‌تواند نام و رمزش را عوض کند و کسی نمی‌تواند او را حذف یا به عضو تبدیل کند.') : null,
+    p.isOwner && !self ? null : h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); renamePerson(p); } },
       h('div', { class: 'field' }, h('label', { for: 'rname-' + p.id }, 'نام نمایشی'),
         h('input', { id: 'rname-' + p.id, type: 'text', autocomplete: 'off', value: nameVal, oninput: function (e) { S.drafts['rn' + p.id] = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ نام'))),
-    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); setPinFor(p); } },
+    p.isOwner && !self ? null : h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); setPinFor(p); } },
       h('div', { class: 'field' }, h('label', { for: 'np-' + p.id }, 'رمز جدید (دست‌کم ۶ رقم)'),
         h('input', { id: 'np-' + p.id, class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts['np' + p.id] || '', oninput: function (e) { S.drafts['np' + p.id] = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ رمز'))),
     h('div', { class: 'row2' },
-      self ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
-      self ? null : (S.armed === 'p' + p.id
+      self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
+      self || p.isOwner ? null : (S.armed === 'p' + p.id
         ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, p.role === 'member' ? 'تأیید حذف با همهٔ وظایفش' : 'تأیید حذف')
         : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, icon('trash'), 'حذف')))) : null;
   return h('article', { class: 'card' },
-    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : ''))),
+    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : '')), p.isOwner ? pill('idle', 'مالک') : null),
       h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['e' + p.id] = !open; render(); } }, 'ویرایش', icon(open ? 'up' : 'chev'))),
     detailEl);
 }
@@ -1203,7 +1205,7 @@ function render() {
 const ms = (v) => (v ? Date.parse(v) : null);
 function normStatus(x) { return (x === 'review' || x === 'approved' || x === 'rejected') ? x : 'todo'; }
 function mapProfile(x) {
-  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), createdAt: ms(x.created_at) || 0 };
+  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, createdAt: ms(x.created_at) || 0 };
 }
 function mapTask(x) {
   return {
@@ -1304,7 +1306,7 @@ function loadUsers() {
   const uid = S.me.id;
   return sb.from('profiles').select('*').order('created_at', { ascending: true }).then(function (r) {
     if (!S.me || S.me.id !== uid) return;
-    if (r.error) { loadFailed(!S.uLoaded); return; }
+    if (r.error) { S.failMsg = String(r.error.message || ''); loadFailed(!S.uLoaded); return; }
     S.users = r.data.map(mapProfile); S.uLoaded = true; S.failed = false; S.slow = false;
     render();
   }).catch(function () { loadFailed(!S.uLoaded); });
@@ -1314,14 +1316,14 @@ function loadMe() {
   if (!sb || !u) return Promise.resolve();
   return sb.from('profiles').select('*').eq('id', u.id).maybeSingle().then(function (r) {
     if (!S.fbUser || S.fbUser.id !== u.id) return;
-    if (r.error) { if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } return; }
+    if (r.error) { S.failMsg = String(r.error.message || r.error.code || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } return; }
     if (!r.data) { unsubscribe(); S.me = null; S.meLoaded = true; render(); return; }
     const me = mapProfile(r.data);
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
     render();
-  }).catch(function () { if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
+  }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
 
 function unsubscribe() {
