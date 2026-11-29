@@ -1,0 +1,1380 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0E6B78">
+<title>کارراه</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap">
+<style>
+/* Layout: one column, phone first. Sign-in by username + PIN (Supabase Auth). Status colors carry the workflow: yellow = being worked on, orange = member says done and waits for review, green = approved, red = rejected and back in the queue. */
+:root {
+  color-scheme: light;
+  --bg: #EDF1F5; --surface: #FFFFFF; --ink: #0F1B2A; --muted: #55677A; --line: #D8E0E8;
+  --accent: #0E6B78; --accent-ink: #FFFFFF; --accent-soft: #DDF0F2;
+  --done: #25804A; --done-ink: #FFFFFF; --done-soft: #DFF2E6;
+  --danger: #B3261E; --danger-ink: #FFFFFF;
+  --wip-bg: #FFF3BF; --wip-fg: #6B5200; --wip-line: #E0B000;
+  --rev-bg: #FFE3CC; --rev-fg: #8F3F00; --rev-line: #F08A2C;
+  --rej-bg: #FFE1DF; --rej-fg: #A8211A; --rej-line: #D9534F;
+  --shadow: 0 1px 2px rgba(15, 27, 42, .06);
+  --font: 'Vazirmatn', Tahoma, 'Segoe UI', system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0D141C; --surface: #151F2A; --ink: #E7EEF5; --muted: #93A5B7; --line: #263340;
+    --accent: #58C4D1; --accent-ink: #08242A; --accent-soft: #12303A;
+    --done: #5CCB8B; --done-ink: #06230F; --done-soft: #143323;
+    --danger: #FF8A80; --danger-ink: #2A0705;
+    --wip-bg: #3A3200; --wip-fg: #FFD84D; --wip-line: #B38F00;
+    --rev-bg: #3F2610; --rev-fg: #FFA25C; --rev-line: #C26A1C;
+    --rej-bg: #431C1A; --rej-fg: #FF8F86; --rej-line: #C0463F;
+    --shadow: none;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font); font-size: 16px; line-height: 1.75;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-top: calc(16px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+.page { max-width: 720px; margin-inline: auto; display: grid; gap: 20px; }
+h1, h2, h3, p { margin: 0; }
+h1 { font-size: 1.7rem; font-weight: 800; line-height: 1.3; }
+h2 { font-size: 1.15rem; font-weight: 800; }
+h3 { font-size: 1.02rem; font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.meta { color: var(--muted); font-size: .9rem; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.brand { display: grid; gap: 2px; min-width: 0; }
+.who { display: flex; align-items: center; gap: 10px; }
+.who span { font-weight: 600; }
+.seg { display: inline-flex; padding: 3px; gap: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+.seg button { min-height: 40px; padding: 0 16px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .85rem; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--done); }
+.banner { padding: 10px 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--danger); color: var(--danger); font-size: .92rem; }
+.err { color: var(--danger); font-size: .92rem; font-weight: 600; }
+.sum { display: grid; gap: 8px; }
+.sum strong { font-size: 1.35rem; font-weight: 800; }
+.bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--done); transition: width .3s; }
+.sec { display: grid; gap: 12px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 16px; box-shadow: var(--shadow); display: grid; gap: 12px; min-width: 0; }
+.card.rev { border-color: var(--rev-line); }
+.mhead { display: flex; align-items: center; gap: 12px; }
+.avatar { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); font-weight: 800; font-size: 1.1rem; }
+.mname { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.mname h3 { overflow-wrap: anywhere; }
+.pill { display: inline-flex; align-items: center; padding: 1px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.pill.wip { background: var(--wip-bg); color: var(--wip-fg); }
+.pill.rev { background: var(--rev-bg); color: var(--rev-fg); }
+.pill.ok { background: var(--done-soft); color: var(--done); }
+.pill.rej { background: var(--rej-bg); color: var(--rej-fg); }
+.pill.idle { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
+.cur { display: grid; gap: 2px; overflow-wrap: anywhere; }
+.lbl { font-size: .8rem; font-weight: 600; color: var(--muted); }
+.notice { padding: 10px 12px; border-radius: 10px; font-size: .95rem; overflow-wrap: anywhere; }
+.notice.rej { background: var(--rej-bg); color: var(--rej-fg); }
+.btn { min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.btn:disabled { opacity: .55; cursor: default; }
+.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.btn.done { background: var(--done); color: var(--done-ink); border-color: transparent; }
+.btn.reject { background: var(--danger); color: var(--danger-ink); border-color: transparent; }
+.btn.small { min-height: 40px; padding: 0 14px; font-size: .92rem; }
+.btn.big { min-height: 64px; width: 100%; font-size: 1.2rem; }
+.btn.danger { color: var(--danger); }
+.iconbtn { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); border-radius: 10px; cursor: pointer; }
+.iconbtn:hover { background: var(--bg); }
+.iconbtn:disabled { opacity: .35; cursor: default; }
+.ic { display: inline-flex; }
+.detail { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.trow { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.trow .pos { flex: none; width: 28px; text-align: center; color: var(--muted); font-weight: 600; }
+.trow .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.trow .t small { display: block; color: var(--muted); }
+.trow.s-wip, .trow.s-rev, .trow.s-ok, .trow.s-rej { padding-inline-start: 10px; border-inline-start: 4px solid var(--line); border-radius: 2px; }
+.trow.s-wip { border-inline-start-color: var(--wip-line); }
+.trow.s-rev { border-inline-start-color: var(--rev-line); }
+.trow.s-ok { border-inline-start-color: var(--done); }
+.trow.s-rej { border-inline-start-color: var(--rej-line); }
+.form { display: grid; gap: 10px; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field label { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.field input { width: 100%; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+.field input.ltr { direction: ltr; text-align: left; }
+.row2 { display: flex; gap: 10px; flex-wrap: wrap; }
+.feed { display: grid; gap: 0; }
+.feed .trow { border-top: 1px solid var(--line); padding-block: 10px; }
+.feed .trow:first-child { border-top: 0; }
+.empty { display: grid; gap: 10px; padding: 20px; border: 1px dashed var(--line); border-radius: 14px; background: var(--surface); }
+.hello { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.focus { border-color: var(--wip-line); border-width: 2px; gap: 14px; padding: 20px; }
+.focus.rej { border-color: var(--rej-line); }
+.focus h3.big { font-size: 1.5rem; font-weight: 800; line-height: 1.5; overflow-wrap: anywhere; }
+.note { color: var(--muted); overflow-wrap: anywhere; }
+.sub { color: var(--muted); font-size: .9rem; font-weight: 600; }
+.toggle { background: transparent; border: 0; padding: 4px 0; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.toast-wrap { position: fixed; inset-inline: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: grid; justify-items: center; pointer-events: none; }
+.toast { max-width: 420px; padding: 12px 18px; border-radius: 12px; background: var(--ink); color: var(--bg); font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.tabs .seg { display: flex; flex-wrap: wrap; }
+.tabs .seg button { padding: 0 12px; }
+.extras { display: grid; gap: 6px; min-width: 0; }
+.thumbs { display: flex; gap: 8px; flex-wrap: wrap; }
+.thumb { width: 64px; height: 64px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); padding: 0; cursor: pointer; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.panel { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.thread { display: grid; gap: 8px; max-height: 52vh; overflow-y: auto; padding: 4px; }
+.bubble { max-width: 90%; padding: 8px 12px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); overflow-wrap: anywhere; justify-self: start; }
+.bubble.mine { background: var(--accent-soft); border-color: transparent; justify-self: end; }
+.bubble small { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: .78rem; }
+.bubble .who2 { display: block; font-weight: 600; font-size: .85rem; color: var(--muted); }
+.bubble .iconbtn { width: 32px; height: 32px; }
+.sendrow { display: flex; gap: 8px; }
+.sendrow input { flex: 1; min-width: 0; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); }
+.statgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.statbox { background: var(--bg); border-radius: 10px; padding: 8px 12px; display: grid; }
+.statbox b { font-size: 1.2rem; font-weight: 800; line-height: 1.5; }
+.statbox span { font-size: .8rem; color: var(--muted); }
+.statbox.bad b { color: var(--danger); }
+select { font: inherit; color: inherit; min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); max-width: 100%; }
+.field input[type="date"] { direction: ltr; text-align: start; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); font-size: .85rem; font-weight: 600; cursor: pointer; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.check input { width: 20px; height: 20px; }
+.filechip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; text-align: start; }
+.convrow { width: 100%; text-align: start; cursor: pointer; font: inherit; color: inherit; }
+.viewer { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .88); display: grid; align-content: center; justify-items: center; gap: 12px; padding: 16px; }
+.viewer img { max-width: 100%; max-height: 76vh; border-radius: 8px; }
+.viewer p { color: #fff; }
+code { direction: ltr; unicode-bidi: embed; background: var(--bg); padding: 0 6px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
+</style>
+</head>
+<body>
+<div class="page"><div id="app"></div></div>
+<div id="toast" class="toast-wrap" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+(function () {
+'use strict';
+
+/* ====== 1) Paste your Supabase project URL and anon (public) key here (see README-fa.md) ====== */
+const CFG = window.KARRAH_CONFIG || {};
+const SUPABASE_URL = CFG.url || 'PASTE_SUPABASE_URL';
+const SUPABASE_KEY = CFG.key || 'PASTE_ANON_KEY';
+/* Usernames become sign-in emails like ali@karrah.app. The domain does not need to exist. */
+const MAIL_DOMAIN = 'karrah.app';
+/* =========================================================================================== */
+
+const libOk = !!window.supabase;
+const keysOk = /^https:\/\/[a-z0-9-]+\.supabase\.(co|in)/i.test(SUPABASE_URL) && SUPABASE_KEY.length > 30 && !/[^\x00-\x7f]/.test(SUPABASE_KEY);
+const configured = libOk && keysOk;
+const app = document.getElementById('app');
+const toastEl = document.getElementById('toast');
+
+let sb = null;
+if (configured) sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+/* A throwaway client with no stored session. The manager uses it to create other people's logins without being signed out. */
+function secondaryClient() {
+  return window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'karrah-secondary' } });
+}
+
+/* profiles: {id (= login id), name, role: manager | member, username, created_at}
+   tasks: {id, title, note, member_id, position, status: todo | review | approved | rejected,
+           created_at, submitted_at, approved_at, rejected_at, reject_note}
+   In memory the rows are mapped to camelCase with millisecond timestamps. */
+const S = {
+  configured, authReady: false, fbUser: null, me: null, meLoaded: false,
+  users: [], uLoaded: false, tasks: [], tLoaded: false,
+  live: false, slow: false, failed: false, err: '', tab: 'tasks', busyLogin: false,
+  open: {}, drafts: {}, armed: null, busy: {},
+  files: [], comments: {}, dir: [], convs: [], cmem: [], msgs: [], cLoaded: false, chatErr: false, chatOpen: null, viewer: null, seen: {}, seenInit: false
+};
+function resetExtra() {
+  S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
+  S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+}
+let channel = null, poll = null;
+const ownTouch = {};
+
+/* ---------- helpers ---------- */
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  const a = attrs || {};
+  Object.keys(a).forEach(function (k) {
+    const v = a[k];
+    if (v == null || v === false) return;
+    if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
+    else if (k.indexOf('on') === 0) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? 'true' : v);
+  });
+  (function add(list) {
+    list.forEach(function (kid) {
+      if (kid == null || kid === false) return;
+      if (Array.isArray(kid)) return add(kid);
+      el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    });
+  })(kids);
+  return el;
+}
+const P = {
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  up: '<path d="M6 14l6-6 6 6"/>',
+  down: '<path d="M6 10l6 6 6-6"/>',
+  trash: '<path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+  clip: '<path d="M20 11.5l-8.2 8.2a5 5 0 01-7.1-7.1l8.5-8.5a3.3 3.3 0 014.7 4.7l-8.5 8.5a1.7 1.7 0 01-2.4-2.4l7.8-7.8"/>'
+};
+function icon(n) {
+  return h('span', { class: 'ic', 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + P[n] + '</svg>' });
+}
+const fa = (n) => Number(n).toLocaleString('fa-IR');
+function normDigits(s) {
+  return String(s).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 1632));
+}
+const validPin = (pin) => /^[0-9]{6,10}$/.test(pin);
+const validUser = (u) => /^[a-z0-9._-]{3,30}$/.test(u);
+let rtf = null;
+try { rtf = new Intl.RelativeTimeFormat('fa', { numeric: 'auto' }); } catch (e) {}
+function ago(ts) {
+  const s = Math.round((ts - Date.now()) / 1000), a = Math.abs(s);
+  if (a < 45) return 'همین حالا';
+  if (!rtf) return fa(Math.round(a / 60)) + ' دقیقه پیش';
+  if (a < 3600) return rtf.format(Math.round(s / 60), 'minute');
+  if (a < 86400) return rtf.format(Math.round(s / 3600), 'hour');
+  return rtf.format(Math.round(s / 86400), 'day');
+}
+let tt;
+function showToast(msg) {
+  toastEl.replaceChildren(h('div', { class: 'toast' }, msg));
+  clearTimeout(tt);
+  tt = setTimeout(function () { toastEl.replaceChildren(); }, 5000);
+}
+function bar(frac) {
+  const i = h('i');
+  i.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+  return h('div', { class: 'bar', role: 'presentation' }, i);
+}
+const pill = (cls, text) => h('span', { class: 'pill ' + cls }, text);
+const avatar = (name) => h('span', { class: 'avatar', 'aria-hidden': 'true' }, (name || '؟').trim().charAt(0));
+const pad2 = (n) => (n < 10 ? '0' : '') + n;
+function dayStr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+const todayStr = () => dayStr(new Date());
+function plusDays(n) { const d = new Date(); d.setDate(d.getDate() + n); return dayStr(d); }
+function fmtDay(x) {
+  try { return new Date(x + 'T12:00:00').toLocaleDateString('fa-IR-u-ca-persian', { month: 'long', day: 'numeric' }); } catch (e) { return x; }
+}
+function duePill(t) {
+  if (!t.dueDate || t.status === 'approved') return null;
+  const td = todayStr();
+  if (t.dueDate < td) return pill('rej', 'مهلت گذشته · ' + fmtDay(t.dueDate));
+  if (t.dueDate === td) return pill('wip', 'مهلت امروز');
+  return pill('idle', 'مهلت ' + fmtDay(t.dueDate));
+}
+function nameOf(id) {
+  if (!id) return 'حذف‌شده';
+  if (S.me && S.me.id === id) return S.me.name;
+  const d = S.dir.filter((p) => p.id === id)[0] || S.users.filter((p) => p.id === id)[0];
+  return d ? d.name : 'حذف‌شده';
+}
+function isManager() { return !!S.me && S.me.role === 'manager'; }
+function everyone() { return isManager() ? S.users : (S.me ? [S.me] : []); }
+function personById(id) { return everyone().filter((p) => p.id === id)[0]; }
+function memberName(id) { const p = personById(id); return p ? p.name : 'عضو حذف‌شده'; }
+const members = () => S.users.filter((p) => p.role === 'member');
+const managers = () => S.users.filter((p) => p.role === 'manager');
+const byOrder = (a, b) => a.order - b.order;
+function split(mid) {
+  const all = S.tasks.filter((t) => t.memberId === mid);
+  return {
+    queue: all.filter((t) => t.status === 'todo' || t.status === 'rejected').sort(byOrder),
+    review: all.filter((t) => t.status === 'review').sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0)),
+    approved: all.filter((t) => t.status === 'approved').sort((a, b) => (b.approvedAt || 0) - (a.approvedAt || 0)),
+    total: all.length
+  };
+}
+function fail(e, fallback) {
+  const m = String((e && e.message) || '');
+  const c = String((e && e.code) || '');
+  if (/already registered|already been registered/i.test(m) || c === '23505') return 'این نام کاربری قبلاً ساخته شده.';
+  if (/password should be|weak password/i.test(m)) return 'رمز ضعیف است. دست‌کم ۶ رقم.';
+  if (/rate limit|too many/i.test(m) || (e && e.status === 429)) return 'تلاش‌ها زیاد بود. کمی بعد دوباره امتحان کنید.';
+  if (/failed to fetch|network|load failed/i.test(m)) return 'اینترنت قطع است یا سرور در دسترس نیست.';
+  if (/row-level security|not allowed|permission denied|members cannot|invalid status/i.test(m) || c === '42501') return 'دسترسی شما اجازهٔ این کار را ندارد.';
+  return fallback;
+}
+function ok(r) { if (r && r.error) throw r.error; return r; }
+function noRows(r) { ok(r); if (!r.data || !r.data.length) throw { message: 'row-level security' }; return r; }
+const iso = () => new Date().toISOString();
+function touch(id) { ownTouch[id] = Date.now(); }
+
+/* ---------- auth ---------- */
+function tryLogin() {
+  const uname = (S.drafts.lu || '').trim().toLowerCase();
+  const pin = normDigits(S.drafts.lp || '').trim();
+  if (!uname || !pin || S.busyLogin) return;
+  S.busyLogin = true; S.err = ''; render();
+  sb.auth.signInWithPassword({ email: uname + '@' + MAIL_DOMAIN, password: pin })
+    .then(function (r) { ok(r); S.drafts.lp = ''; })
+    .catch(function (e) {
+      S.drafts.lp = '';
+      const m = String((e && e.message) || '');
+      S.err = /invalid login|invalid credentials/i.test(m) ? 'نام کاربری یا رمز درست نیست.'
+        : /not confirmed/i.test(m) ? 'این حساب هنوز تأیید نشده. در راهنما بخش «اگر ورود ممکن نشد» را ببینید.'
+        : /api key|apikey|jwt/i.test(m) ? 'کلید داخل config.js درست نیست.'
+        : fail(e, 'ورود ممکن نشد. دوباره تلاش کنید.') + (m ? ' (' + m.slice(0, 120) + ')' : '');
+    })
+    .then(function () { S.busyLogin = false; render(); });
+}
+function logout() { S.tab = 'tasks'; S.open = {}; resetExtra(); sb.auth.signOut(); }
+function changeOwnPin() {
+  const cur = normDigits(S.drafts.pc || '').trim();
+  const nw = normDigits(S.drafts.pw || '').trim();
+  if (!validPin(nw)) { showToast('رمز جدید باید فقط رقم باشد و دست‌کم ۶ رقم.'); return; }
+  if (!S.fbUser || !S.fbUser.email) return;
+  S.drafts.pc = ''; S.drafts.pw = ''; render();
+  sb.auth.signInWithPassword({ email: S.fbUser.email, password: cur })
+    .then(function (r) { ok(r); return sb.auth.updateUser({ password: nw }); })
+    .then(function (r) { ok(r); showToast('رمز شما تغییر کرد.'); })
+    .catch(function (e) { showToast(/invalid login|invalid credentials/i.test(String((e && e.message) || '')) ? 'رمز فعلی درست نیست.' : fail(e, 'رمز تغییر نکرد.')); });
+}
+
+/* ---------- writes ---------- */
+function guard(fn) {
+  return Promise.resolve().then(fn).catch(function (e) { showToast(fail(e, 'ثبت نشد. دوباره تلاش کنید.')); });
+}
+function addPerson() {
+  if (!isManager() || S.busy.add) return;
+  const name = (S.drafts.pn || '').trim();
+  const uname = (S.drafts.pu || '').trim().toLowerCase();
+  const pin = normDigits(S.drafts.pp || '').trim();
+  const role = S.drafts.pr === 'manager' ? 'manager' : 'member';
+  if (!name) { showToast('نام را بنویسید.'); return; }
+  if (!validUser(uname)) { showToast('نام کاربری فقط حروف کوچک انگلیسی، رقم و نقطه، خط تیره یا زیرخط باشد، دست‌کم ۳ نویسه.'); return; }
+  if (!validPin(pin)) { showToast('رمز باید فقط رقم باشد و دست‌کم ۶ رقم.'); return; }
+  S.busy.add = true; render();
+  let created = false;
+  secondaryClient().auth.signUp({ email: uname + '@' + MAIL_DOMAIN, password: pin })
+    .then(function (r) {
+      ok(r);
+      if (!r.data || !r.data.user) throw new Error('signup failed');
+      if (!r.data.session) { const er = new Error('confirm'); er.confirm = true; throw er; }
+      created = true;
+      return sb.from('profiles').insert({ id: r.data.user.id, name: name, role: role, username: uname });
+    })
+    .then(function (r) {
+      ok(r);
+      S.drafts.pn = ''; S.drafts.pu = ''; S.drafts.pp = '';
+      showToast('«' + name + '» اضافه شد. نام کاربری و رمز را به خودش بدهید.');
+      return loadUsers();
+    })
+    .catch(function (e) {
+      if (e && e.confirm) showToast('ساخته نشد. در Supabase گزینهٔ «Confirm email» را خاموش کنید و کاربر نیمه‌کاره را از Authentication پاک کنید (راهنما، مرحلهٔ ۲).');
+      else if (created) showToast('حساب ساخته شد ولی در فهرست ثبت نشد. آن را از Authentication پاک کنید و دوباره بسازید.');
+      else showToast(fail(e, 'ساخته نشد. دوباره تلاش کنید.'));
+    })
+    .then(function () { S.busy.add = false; render(); });
+}
+function renamePerson(p) {
+  if (!isManager()) return;
+  const name = (S.drafts['rn' + p.id] == null ? p.name : S.drafts['rn' + p.id]).trim();
+  if (!name || name === p.name) return;
+  S.drafts['rn' + p.id] = null; render();
+  guard(function () {
+    return sb.from('profiles').update({ name: name }).eq('id', p.id).select('id').then(noRows)
+      .then(function () { showToast('نام تغییر کرد.'); return loadUsers(); });
+  });
+}
+function setPinFor(p) {
+  if (!isManager()) return;
+  const pin = normDigits(S.drafts['np' + p.id] || '').trim();
+  if (!validPin(pin)) { showToast('رمز باید فقط رقم باشد و دست‌کم ۶ رقم.'); return; }
+  S.drafts['np' + p.id] = ''; render();
+  guard(function () {
+    return sb.rpc('set_user_pin', { target: p.id, new_pin: pin }).then(ok)
+      .then(function () { showToast('رمز جدید ثبت شد.'); });
+  });
+}
+function toggleRole(p) {
+  if (!isManager()) return;
+  if (p.id === S.me.id) { showToast('نقش خودتان را نمی‌توانید تغییر دهید.'); return; }
+  if (p.role === 'manager' && managers().length <= 1) { showToast('باید دست‌کم یک مسئول بماند.'); return; }
+  guard(function () {
+    return sb.from('profiles').update({ role: p.role === 'manager' ? 'member' : 'manager' }).eq('id', p.id).select('id').then(noRows)
+      .then(function () { return loadUsers(); });
+  });
+}
+function removePerson(p) {
+  if (!isManager()) return;
+  if (p.id === S.me.id) { showToast('خودتان را نمی‌توانید حذف کنید.'); return; }
+  if (p.role === 'manager' && managers().length <= 1) { showToast('باید دست‌کم یک مسئول بماند.'); return; }
+  guard(function () {
+    return sb.rpc('delete_user', { target: p.id }).then(ok)
+      .then(function () { showToast('حذف شد.'); return Promise.all([loadUsers(), loadTasks()]); });
+  });
+}
+function upd(id, data) {
+  touch(id);
+  return sb.from('tasks').update(data).eq('id', id).select('id').then(noRows).then(function () { return loadTasks(); });
+}
+function addTask(mid) {
+  if (!isManager()) return;
+  const d = S.drafts['t' + mid] || {};
+  const title = (d.title || '').trim();
+  if (!title) return;
+  const note = (d.note || '').trim();
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(d.due || '') ? d.due : '';
+  S.drafts['t' + mid] = { title: '', note: '', due: '' };
+  render();
+  const f = document.getElementById('tt-' + mid);
+  if (f) f.focus();
+  guard(function () {
+    const row = { title: title, note: note, member_id: mid, position: Date.now(), status: 'todo' };
+    if (due) row.due_date = due;
+    return sb.from('tasks').insert(row).then(ok)
+      .then(function () { return loadTasks(); });
+  });
+}
+/* member: send for review, or take it back */
+function submitTask(t, flag) {
+  if (S.busy[t.id] || !S.me || t.memberId !== S.me.id) return;
+  S.busy[t.id] = true; render();
+  guard(function () {
+    const data = flag ? { status: 'review', submitted_at: iso(), reject_note: '' } : { status: 'todo', submitted_at: null };
+    return upd(t.id, data).then(function () { if (flag) showToast('برای تأیید مسئول فرستاده شد.'); });
+  }).then(function () { delete S.busy[t.id]; render(); });
+}
+/* manager: approve or reject */
+function approveTask(t) {
+  if (!isManager() || S.busy[t.id]) return;
+  S.busy[t.id] = true; render();
+  guard(function () { return upd(t.id, { status: 'approved', approved_at: iso() }); })
+    .then(function () { delete S.busy[t.id]; render(); });
+}
+function rejectTask(t) {
+  if (!isManager() || S.busy[t.id]) return;
+  const note = (S.drafts['rj' + t.id] || '').trim();
+  S.busy[t.id] = true; S.open['rj' + t.id] = false; S.drafts['rj' + t.id] = ''; render();
+  guard(function () { return upd(t.id, { status: 'rejected', rejected_at: iso(), reject_note: note }); })
+    .then(function () { delete S.busy[t.id]; render(); });
+}
+function reopenTask(t) {
+  if (!isManager()) return;
+  guard(function () { return upd(t.id, { status: 'todo', approved_at: null }); });
+}
+function moveTask(list, i, dir) {
+  if (!isManager()) return;
+  const a = list[i], b = list[i + dir];
+  if (!a || !b) return;
+  guard(function () {
+    return upd(a.id, { position: b.order }).then(function () { return upd(b.id, { position: a.order }); });
+  });
+}
+function delTask(t) {
+  if (!isManager()) return;
+  guard(function () {
+    touch(t.id);
+    return sb.from('tasks').delete().eq('id', t.id).select('id').then(noRows).then(function () { return loadTasks(); });
+  });
+}
+function arm(key, fn) {
+  if (S.armed === key) { S.armed = null; fn(); return; }
+  S.armed = key; render();
+  setTimeout(function () { if (S.armed === key) { S.armed = null; render(); } }, 4000);
+}
+function delButton(key, label, fn) {
+  return S.armed === key
+    ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm(key, fn); } }, 'تأیید حذف')
+    : h('button', { type: 'button', class: 'iconbtn', 'aria-label': label, onclick: function () { arm(key, fn); } }, icon('trash'));
+}
+
+/* ---------- shared views ---------- */
+function header() {
+  const m = S.me;
+  const who = m ? h('div', { class: 'who' },
+    h('span', null, m.name + (m.role === 'manager' ? ' · مسئول' : '')),
+    h('button', { type: 'button', class: 'btn small', onclick: logout }, 'خروج')) : null;
+  return h('header', { class: 'top' },
+    h('div', { class: 'brand' }, h('h1', null, 'کارراه'),
+      h('p', { class: 'meta' }, !m ? 'برای ادامه وارد شوید' : m.role === 'manager' ? 'وظیفه بسپارید، کارها را تأیید کنید' : 'کارهای شما، یکی‌یکی')),
+    who);
+}
+function reviewable(t) {
+  return t.status === 'review' && !!personById(t.memberId) && (t.memberId !== S.me.id || managers().length <= 1);
+}
+function nav() {
+  const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal();
+  const tabs = mgr ? [['tasks', 'وظایف'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['team', 'تیم']] : [['tasks', 'کارها'], ['chat', 'گفتگو']];
+  return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها' }, tabs.map(function (t) {
+    let label = t[1];
+    if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
+    if (t[0] === 'chat' && u) label += ' (' + fa(u) + ' جدید)';
+    return h('button', { type: 'button', 'aria-pressed': String(S.tab === t[0]), onclick: function () { S.tab = t[0]; render(); } }, label);
+  })));
+}
+function statusLine() {
+  if (S.failed) return h('div', { class: 'banner' }, 'خواندن داده‌ها ممکن نشد. صفحه را دوباره باز کنید. اگر ادامه داشت، اجرای schema.sql را در Supabase بررسی کنید.');
+  if (S.slow && !S.live && S.me) return h('div', { class: 'banner' }, 'اتصال برقرار نشد. ممکن است آنچه می‌بینید قدیمی باشد.');
+  if (S.live) return h('div', { class: 'status' }, h('span', { class: 'dot' }), 'همگام‌سازی زنده');
+  return null;
+}
+function setupView() {
+  if (!libOk) {
+    return h('div', { class: 'empty' }, h('h3', null, 'کتابخانهٔ Supabase بارگذاری نشد'),
+      h('p', null, 'اینترنت را بررسی کنید و صفحه را دوباره باز کنید. اگر cdn.jsdelivr.net در شبکهٔ شما بسته است، فایل کتابخانه را کنار برنامه بگذارید (راهنما، بخش «اگر سایتی باز نشد»).'));
+  }
+  return h('div', { class: 'empty' }, h('h3', null, 'تنظیمات Supabase هنوز وارد نشده'),
+    h('p', null, 'فایل ', h('code', null, 'index.html'), ' را باز کنید و مقدارهای ', h('code', null, 'SUPABASE_URL'), ' و ', h('code', null, 'SUPABASE_KEY'), ' را با اطلاعات پروژهٔ خودتان جایگزین کنید. مراحل در ', h('code', null, 'README-fa.md'), ' آمده است.'));
+}
+function loginView() {
+  return h('section', { class: 'card' }, h('h2', null, 'ورود'),
+    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); tryLogin(); } },
+      h('div', { class: 'field' }, h('label', { for: 'lu' }, 'نام کاربری (انگلیسی)'),
+        h('input', { id: 'lu', class: 'ltr', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', value: S.drafts.lu || '', oninput: function (e) { S.drafts.lu = e.target.value; } })),
+      h('div', { class: 'field' }, h('label', { for: 'lp' }, 'رمز'),
+        h('input', { id: 'lp', class: 'ltr', type: 'password', inputmode: 'numeric', autocomplete: 'current-password', value: S.drafts.lp || '', oninput: function (e) { S.drafts.lp = e.target.value; } })),
+      S.err ? h('p', { class: 'err', role: 'alert' }, S.err) : null,
+      h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: S.busyLogin }, S.busyLogin ? 'در حال ورود…' : 'ورود'))));
+}
+function noAccountView() {
+  return h('div', { class: 'empty' }, h('h3', null, 'حساب شما فعال نیست'),
+    h('p', null, 'این حساب حذف شده یا هنوز توسط مسئول تنظیم نشده. با مسئول تماس بگیرید.'),
+    h('div', null, h('button', { type: 'button', class: 'btn', onclick: logout }, 'خروج')));
+}
+function pinSection() {
+  const open = !!S.open.pin;
+  return h('section', { class: 'sec' },
+    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open.pin = !open; render(); } }, 'تغییر رمز من', icon(open ? 'up' : 'chev')),
+    open ? h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); changeOwnPin(); } },
+      h('div', { class: 'field' }, h('label', { for: 'pc' }, 'رمز فعلی'),
+        h('input', { id: 'pc', class: 'ltr', type: 'password', inputmode: 'numeric', autocomplete: 'current-password', value: S.drafts.pc || '', oninput: function (e) { S.drafts.pc = e.target.value; } })),
+      h('div', { class: 'field' }, h('label', { for: 'pw' }, 'رمز جدید (دست‌کم ۶ رقم)'),
+        h('input', { id: 'pw', class: 'ltr', type: 'password', inputmode: 'numeric', autocomplete: 'new-password', value: S.drafts.pw || '', oninput: function (e) { S.drafts.pw = e.target.value; } })),
+      h('div', null, h('button', { type: 'submit', class: 'btn primary small' }, 'ذخیرهٔ رمز'))) : null);
+}
+
+/* ---------- per-task photos and chat ---------- */
+const filesOf = (tid) => S.files.filter((f) => f.taskId === tid);
+function canAttach(t) { return isManager() || (!!S.me && t.memberId === S.me.id && t.status !== 'approved'); }
+function shrink(file, max, q) {
+  return new Promise(function (res, rej) {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = function () {
+      const sc = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight));
+      const w = Math.max(1, Math.round(im.naturalWidth * sc)), hh = Math.max(1, Math.round(im.naturalHeight * sc));
+      const c = document.createElement('canvas'); c.width = w; c.height = hh;
+      c.getContext('2d').drawImage(im, 0, 0, w, hh);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', q));
+    };
+    im.onerror = function () { URL.revokeObjectURL(url); rej(new Error('bad image')); };
+    im.src = url;
+  });
+}
+const MAX_FILE = 3145728;
+const IMG_OK = /^data:image\/(jpeg|png|gif|webp);base64,/i;
+const isImgType = (m) => /^image\/(jpeg|png|gif|webp|bmp)$/i.test(m || '');
+function fmtSize(n) { return n >= 1048576 ? fa(Math.round(n / 104857.6) / 10) + ' مگابایت' : fa(Math.max(1, Math.round(n / 1024))) + ' کیلوبایت'; }
+function readDataUrl(file) {
+  return new Promise(function (res, rej) {
+    const r = new FileReader();
+    r.onload = function () { res(String(r.result)); };
+    r.onerror = function () { rej(new Error('bad file')); };
+    r.readAsDataURL(file);
+  });
+}
+/* Pictures are shrunk. Any other file is stored as it is, up to 3 MB. */
+function prepareFile(file) {
+  const name = String(file.name || 'file').slice(0, 100);
+  if (isImgType(file.type)) {
+    return shrink(file, 1280, 0.72).then(function (d) { return d.length > 580000 ? shrink(file, 900, 0.6) : d; })
+      .then(function (d) {
+        if (d.length > 2000000) throw new Error('big');
+        return shrink(file, 160, 0.6).then(function (th) { return { name: name, mime: 'image/jpeg', size: Math.round(d.length * 0.75), thumb: th, data: d }; });
+      });
+  }
+  if (file.size > MAX_FILE) return Promise.reject(new Error('big'));
+  return readDataUrl(file).then(function (d) { return { name: name, mime: String(file.type || 'application/octet-stream').slice(0, 100), size: file.size, thumb: '', data: d }; });
+}
+function fileErr(e, fallback) {
+  const m = String((e && e.message) || '');
+  return m === 'big' ? 'فایل بزرگ‌تر از ۳ مگابایت است.' : m === 'bad image' || m === 'bad file' ? 'این فایل خوانده نشد.' : fail(e, fallback);
+}
+function saveDataUrl(name, url) {
+  return fetch(url).then((r) => r.blob()).then(function (b) {
+    const a = document.createElement('a'), u = URL.createObjectURL(b);
+    a.href = u; a.download = name || 'file'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+  });
+}
+function addPhoto(t, file) {
+  if (!file || S.busy['up' + t.id]) return;
+  if (filesOf(t.id).length >= 8) { showToast('برای هر وظیفه حداکثر ۸ فایل.'); return; }
+  S.busy['up' + t.id] = true; render();
+  prepareFile(file)
+    .then(function (f) {
+      return sb.from('task_files').insert({ task_id: t.id, uploader_id: S.me.id, name: f.name, mime: f.mime, size: f.size, thumb: f.thumb, data: f.data });
+    })
+    .then(function (r) { ok(r); return loadFiles(); })
+    .catch(function (e) { showToast(fileErr(e, 'فایل ثبت نشد.')); })
+    .then(function () { delete S.busy['up' + t.id]; render(); });
+}
+function openPhoto(f) {
+  const img = isImgType(f.mime);
+  if (img) { S.viewer = { id: f.id, name: f.name, src: null }; render(); }
+  sb.from('task_files').select('data').eq('id', f.id).maybeSingle().then(function (r) {
+    if (r.error || !r.data) throw new Error('x');
+    if (!img) return saveDataUrl(f.name, r.data.data);
+    if (!IMG_OK.test(r.data.data)) throw new Error('x');
+    if (S.viewer && S.viewer.id === f.id) { S.viewer.src = r.data.data; render(); }
+  }).catch(function () { S.viewer = null; showToast('فایل باز نشد.'); render(); });
+}
+function openMsgFile(m) {
+  const img = isImgType(m.fileMime);
+  if (img) { S.viewer = { id: 'm' + m.id, name: m.fileName, src: null }; render(); }
+  sb.from('messages').select('file_data').eq('id', m.id).maybeSingle().then(function (r) {
+    if (r.error || !r.data) throw new Error('x');
+    if (!img) return saveDataUrl(m.fileName, r.data.file_data);
+    if (!IMG_OK.test(r.data.file_data)) throw new Error('x');
+    if (S.viewer && S.viewer.id === 'm' + m.id) { S.viewer.src = r.data.file_data; render(); }
+  }).catch(function () { S.viewer = null; showToast('فایل باز نشد.'); render(); });
+}
+const fileChip = (name, size, fn) => h('button', { type: 'button', class: 'chip filechip', onclick: fn }, icon('clip'), name + (size ? ' · ' + fmtSize(size) : ''));
+function delPhoto(f) {
+  guard(function () {
+    return sb.from('task_files').delete().eq('id', f.id).select('id').then(noRows)
+      .then(function () { S.viewer = null; return loadFiles(); });
+  });
+}
+function viewerEl() {
+  const v = S.viewer;
+  if (!v) return null;
+  const f = S.files.filter((x) => x.id === v.id)[0];
+  const canDel = !!f && (isManager() || (S.me && f.uploaderId === S.me.id));
+  return h('div', { class: 'viewer', role: 'dialog', 'aria-label': 'عکس' },
+    v.src ? h('img', { src: v.src, alt: v.name }) : h('p', null, 'در حال بارگذاری…'),
+    h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn', onclick: function () { S.viewer = null; render(); } }, 'بستن'),
+      canDel && f ? (S.armed === 'f' + v.id
+        ? h('button', { type: 'button', class: 'btn danger', onclick: function () { arm('f' + v.id, function () { delPhoto(f); }); } }, 'تأیید حذف عکس')
+        : h('button', { type: 'button', class: 'btn danger', onclick: function () { arm('f' + v.id, function () { delPhoto(f); }); } }, icon('trash'), 'حذف عکس')) : null));
+}
+function bubble(aid, body, ts, extra, fileEl) {
+  const mine = !!S.me && aid === S.me.id;
+  return h('div', { class: 'bubble' + (mine ? ' mine' : '') },
+    h('span', { class: 'who2' }, mine ? 'شما' : nameOf(aid)), body ? h('div', null, body) : null, fileEl || null,
+    h('small', null, ago(ts), extra || null));
+}
+function sendComment(t) {
+  const body = (S.drafts['c' + t.id] || '').trim();
+  if (!body) return;
+  S.drafts['c' + t.id] = ''; render();
+  guard(function () {
+    return sb.from('task_comments').insert({ task_id: t.id, author_id: S.me.id, body: body }).then(ok).then(function () { return loadComments(t.id); });
+  });
+}
+function delComment(c) {
+  if (!isManager()) return;
+  guard(function () {
+    return sb.from('task_comments').delete().eq('id', c.id).select('id').then(noRows).then(function () { return loadComments(c.taskId); });
+  });
+}
+function taskExtras(t) {
+  const k = 'x' + t.id, open = !!S.open[k], fl = filesOf(t.id), cm = S.comments[t.id] || [];
+  const out = [];
+  if (fl.length) {
+    out.push(h('div', { class: 'thumbs' }, fl.map(function (f) {
+      return isImgType(f.mime) && f.thumb
+        ? h('button', { type: 'button', class: 'thumb', 'aria-label': 'باز کردن عکس', onclick: function () { openPhoto(f); } }, h('img', { src: f.thumb, alt: f.name }))
+        : fileChip(f.name, f.size, function () { openPhoto(f); });
+    })));
+  }
+  out.push(h('div', null, h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[k] = !open; if (!open) loadComments(t.id); render(); } },
+    'گفتگو و فایل' + (fl.length ? ' (' + fa(fl.length) + ' فایل)' : ''), icon(open ? 'up' : 'chev'))));
+  if (open) {
+    out.push(h('div', { class: 'panel' },
+      canAttach(t) ? h('div', null,
+        h('label', { class: 'btn small', for: 'ph-' + t.id }, icon('plus'), S.busy['up' + t.id] ? 'در حال ارسال…' : 'افزودن فایل یا عکس'),
+        h('input', { id: 'ph-' + t.id, type: 'file', hidden: true, onchange: function (e) { const f = e.target.files && e.target.files[0]; e.target.value = ''; addPhoto(t, f); } })) : null,
+      h('p', { class: 'sub' }, isManager() ? 'گفتگو با صاحب این وظیفه (فقط او و مسئول‌ها می‌بینند)' : 'گفتگو با مسئول دربارهٔ این وظیفه'),
+      h('div', { class: 'thread' }, cm.length ? cm.map(function (c) {
+        return bubble(c.authorId, c.body, c.createdAt, isManager() ? h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'حذف پیام', onclick: function () { delComment(c); } }, icon('trash')) : null);
+      }) : h('p', { class: 'meta' }, 'هنوز پیامی نیست.')),
+      h('form', { class: 'sendrow', onsubmit: function (e) { e.preventDefault(); sendComment(t); } },
+        h('input', { id: 'cc-' + t.id, type: 'text', autocomplete: 'off', placeholder: 'پیام بنویسید', value: S.drafts['c' + t.id] || '', oninput: function (e) { S.drafts['c' + t.id] = e.target.value; } }),
+        h('button', { type: 'submit', class: 'btn primary small' }, 'ارسال'))));
+  }
+  return h('div', { class: 'extras' }, out);
+}
+
+/* ---------- chat between members (managers see all) ---------- */
+function participants(c) { return S.cmem.filter((m) => m.convId === c.id).map((m) => ({ id: m.userId, name: nameOf(m.userId), role: (S.dir.filter((p) => p.id === m.userId)[0] || {}).role })); }
+const msgsOf = (cid) => S.msgs.filter((m) => m.convId === cid);
+function convTitle(c) {
+  if (c.title) return c.title;
+  const names = participants(c).filter((p) => !S.me || p.id !== S.me.id).map((p) => p.name);
+  return names.length ? names.join(' و ') : 'گفتگو';
+}
+function unread(cid) {
+  const seen = S.seen[cid] || 0;
+  return msgsOf(cid).filter((m) => m.authorId !== (S.me && S.me.id) && m.createdAt > seen).length;
+}
+const unreadTotal = () => S.convs.reduce((n, c) => n + unread(c.id), 0);
+function seenKey() { return 'karrah-seen-' + (S.me ? S.me.id : ''); }
+function loadSeen() {
+  let raw = null;
+  try { raw = localStorage.getItem(seenKey()); } catch (e) {}
+  if (raw) { try { S.seen = JSON.parse(raw) || {}; } catch (e) { S.seen = {}; } return; }
+  /* first time on this device: a manager's backlog counts as read (they see everything); a member's own chats count as unread */
+  if (!isManager()) { S.seen = {}; return; }
+  S.convs.forEach(function (c) { const l = msgsOf(c.id).slice(-1)[0]; S.seen[c.id] = l ? l.createdAt : Date.now(); });
+  saveSeen();
+}
+function saveSeen() { try { localStorage.setItem(seenKey(), JSON.stringify(S.seen)); } catch (e) {} }
+function markSeen() {
+  if (S.tab !== 'chat' || !S.chatOpen) return;
+  const l = msgsOf(S.chatOpen).slice(-1)[0];
+  if (l && (S.seen[S.chatOpen] || 0) < l.createdAt) { S.seen[S.chatOpen] = l.createdAt; saveSeen(); }
+}
+function startChat(other) {
+  if (S.busy.sc) return;
+  S.busy.sc = true;
+  guard(function () {
+    return sb.rpc('start_chat', { other: other }).then(ok).then(function (r) { S.chatOpen = r.data; return loadChat(); });
+  }).then(function () { S.busy.sc = false; render(); });
+}
+function createGroup() {
+  if (!isManager() || S.busy.cg) return;
+  const ids = Object.keys(S.drafts.gm || {}).filter((k) => S.drafts.gm[k]);
+  if (!ids.length) { showToast('دست‌کم یک نفر را انتخاب کنید.'); return; }
+  const title = (S.drafts.gt || '').trim();
+  S.busy.cg = true; render();
+  guard(function () {
+    return sb.rpc('create_group', { title: title, ids: ids }).then(ok).then(function (r) { S.drafts.gt = ''; S.drafts.gm = {}; S.chatOpen = r.data; return loadChat(); });
+  }).then(function () { S.busy.cg = false; render(); });
+}
+function addToConv(c) {
+  const uid = S.drafts['ga' + c.id];
+  if (!isManager() || !uid) return;
+  S.drafts['ga' + c.id] = '';
+  guard(function () {
+    return sb.from('conv_members').insert({ conv_id: c.id, user_id: uid, added_by: S.me.id }).then(ok).then(function () { showToast('به گفتگو اضافه شد.'); return loadChat(); });
+  });
+}
+function removeFromConv(c, uid) {
+  if (!isManager()) return;
+  guard(function () {
+    return sb.from('conv_members').delete().eq('conv_id', c.id).eq('user_id', uid).select('user_id').then(noRows).then(function () { return loadChat(); });
+  });
+}
+function delConv(c) {
+  if (!isManager()) return;
+  guard(function () {
+    return sb.from('conversations').delete().eq('id', c.id).select('id').then(noRows).then(function () { S.chatOpen = null; return loadChat(); });
+  });
+}
+function pickMsgFile(c, file) {
+  if (!file) return;
+  prepareFile(file).then(function (f) { S.drafts['cf' + c.id] = f; render(); })
+    .catch(function (e) { showToast(fileErr(e, 'فایل خوانده نشد.')); });
+}
+function sendMsg(c) {
+  const body = (S.drafts['cm' + c.id] || '').trim(), f = S.drafts['cf' + c.id];
+  if (!body && !f) return;
+  if (S.busy['sm' + c.id]) return;
+  S.busy['sm' + c.id] = true;
+  S.drafts['cm' + c.id] = ''; S.drafts['cf' + c.id] = null; render();
+  guard(function () {
+    const row = { conv_id: c.id, author_id: S.me.id, body: body };
+    if (f) { row.file_name = f.name; row.file_mime = f.mime; row.file_size = f.size; row.file_data = f.data; }
+    return sb.from('messages').insert(row).then(ok).then(function () { return loadChat(); });
+  }).then(function () { delete S.busy['sm' + c.id]; render(); });
+  const inp = document.getElementById('cm-' + c.id);
+  if (inp) inp.focus();
+}
+function delMsg(m) {
+  if (!isManager()) return;
+  guard(function () {
+    return sb.from('messages').delete().eq('id', m.id).select('id').then(noRows).then(function () { return loadChat(); });
+  });
+}
+function convRow(c) {
+  const title = convTitle(c), last = msgsOf(c.id).slice(-1)[0], n = unread(c.id);
+  const inIt = !!S.me && S.cmem.some((m) => m.convId === c.id && m.userId === S.me.id);
+  return h('button', { type: 'button', class: 'card convrow', onclick: function () { S.chatOpen = c.id; render(); } },
+    h('div', { class: 'mhead' }, avatar(title), h('div', { class: 'mname' }, h('h3', null, title),
+      n ? pill('rev', fa(n) + ' جدید') : null, isManager() && !inIt ? pill('idle', 'فقط مشاهده') : null)),
+    last ? h('p', { class: 'meta' }, nameOf(last.authorId) + ': ' + (last.body ? last.body.slice(0, 60) : 'فایل: ' + last.fileName) + ' · ' + ago(last.createdAt)) : h('p', { class: 'meta' }, 'هنوز پیامی نیست.'));
+}
+function convView(c) {
+  const mem = participants(c), msgs = msgsOf(c.id);
+  const inIt = mem.some((p) => p.id === S.me.id), mgr = isManager();
+  const cands = S.dir.filter((p) => !mem.some((m) => m.id === p.id));
+  const out = [h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { S.chatOpen = null; render(); } }, 'بازگشت به گفتگوها'))];
+  out.push(h('section', { class: 'card' },
+    h('h2', null, convTitle(c)),
+    mgr ? h('div', null, mem.map((p) => h('div', { class: 'trow' }, h('div', { class: 't' }, p.name, p.role === 'manager' ? pill('idle', 'مسئول') : null),
+      delButton('r' + c.id + p.id, 'حذف از گفتگو', function () { removeFromConv(c, p.id); }))))
+      : h('p', { class: 'meta' }, 'اعضای گفتگو: ' + mem.map((p) => p.name).join('، ') + '. فقط همین افراد و مسئول‌ها این گفتگو را می‌بینند.'),
+    mgr ? h('form', { class: 'sendrow', onsubmit: function (e) { e.preventDefault(); addToConv(c); } },
+      h('select', { id: 'ga-' + c.id, 'aria-label': 'افزودن به گفتگو', onchange: function (e) { S.drafts['ga' + c.id] = e.target.value; } },
+        h('option', { value: '' }, 'افزودن نفر به گفتگو…'),
+        cands.map((p) => h('option', { value: p.id, selected: S.drafts['ga' + c.id] === p.id }, p.name + (p.role === 'manager' ? ' (مسئول)' : '')))),
+      h('button', { type: 'submit', class: 'btn small' }, 'افزودن')) : null,
+    mgr ? h('div', null, S.armed === 'cv' + c.id
+      ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('cv' + c.id, function () { delConv(c); }); } }, 'تأیید حذف گفتگو با همهٔ پیام‌ها')
+      : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('cv' + c.id, function () { delConv(c); }); } }, icon('trash'), 'حذف گفتگو')) : null));
+  out.push(h('div', { id: 'thread', class: 'thread card' }, msgs.length ? msgs.map(function (m) {
+    return bubble(m.authorId, m.body, m.createdAt, mgr ? delButton('m' + m.id, 'حذف پیام', function () { delMsg(m); }) : null,
+      m.fileName ? fileChip(m.fileName, m.fileSize, function () { openMsgFile(m); }) : null);
+  }) : h('p', { class: 'meta' }, 'هنوز پیامی نیست. اولین پیام را بفرستید.')));
+  if (inIt || mgr) {
+    const pf = S.drafts['cf' + c.id];
+    if (pf) out.push(h('div', { class: 'chips' }, fileChip(pf.name, pf.size, function () {}), h('button', { type: 'button', class: 'chip', onclick: function () { S.drafts['cf' + c.id] = null; render(); } }, 'برداشتن فایل')));
+    out.push(h('form', { class: 'sendrow', onsubmit: function (e) { e.preventDefault(); sendMsg(c); } },
+      h('label', { class: 'btn small', for: 'cf-' + c.id, 'aria-label': 'پیوست فایل' }, icon('clip')),
+      h('input', { id: 'cf-' + c.id, type: 'file', hidden: true, onchange: function (e) { const f = e.target.files && e.target.files[0]; e.target.value = ''; pickMsgFile(c, f); } }),
+      h('input', { id: 'cm-' + c.id, type: 'text', autocomplete: 'off', placeholder: mgr && !inIt ? 'پیام به عنوان مسئول' : 'پیام بنویسید', value: S.drafts['cm' + c.id] || '', oninput: function (e) { S.drafts['cm' + c.id] = e.target.value; } }),
+      h('button', { type: 'submit', class: 'btn primary small' }, 'ارسال')));
+  }
+  return out;
+}
+function chatView() {
+  if (S.chatErr && !S.cLoaded) {
+    return [h('div', { class: 'empty' }, h('h3', null, 'گفتگو هنوز فعال نیست'),
+      h('p', null, 'فایل schema.sql جدید را یک بار دیگر در SQL Editor اجرا کنید (راهنما، بخش «به‌روزرسانی»).'))];
+  }
+  if (!S.cLoaded) return [h('p', { class: 'meta' }, 'در حال بارگذاری…')];
+  if (S.chatOpen) {
+    const c = S.convs.filter((x) => x.id === S.chatOpen)[0];
+    if (c) return convView(c);
+    S.chatOpen = null;
+  }
+  const out = [], mgr = isManager();
+  if (mgr) {
+    const gm = S.drafts.gm || {};
+    out.push(h('p', { class: 'meta' }, 'همهٔ گفتگوها برای مسئول‌ها دیده می‌شود. هر عضو فقط گفتگوهایی را می‌بیند که در آن‌ها هست و فقط مسئول می‌تواند کسی را به گفتگو اضافه کند.'));
+    out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); createGroup(); } },
+      h('h3', null, 'گفتگوی تازه'),
+      h('div', { class: 'field' }, h('label', { for: 'gt' }, 'عنوان (اختیاری)'),
+        h('input', { id: 'gt', type: 'text', autocomplete: 'off', value: S.drafts.gt || '', oninput: function (e) { S.drafts.gt = e.target.value; } })),
+      h('div', null, S.dir.map((p) => h('label', { class: 'check' },
+        h('input', { type: 'checkbox', checked: !!gm[p.id], onchange: function (e) { const g = S.drafts.gm || {}; g[p.id] = e.target.checked; S.drafts.gm = g; } }),
+        p.name + (p.role === 'manager' ? ' (مسئول)' : '')))),
+      h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: S.busy.cg }, 'ساخت گفتگو'))));
+  } else {
+    const others = S.dir.filter((p) => p.role === 'member' && p.id !== S.me.id);
+    out.push(h('p', { class: 'meta' }, 'گفتگوهای شما را فقط خودتان، طرف مقابل و مسئول‌ها می‌بینند.'));
+    out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'شروع گفتگو با'),
+      others.length ? h('div', { class: 'chips' }, others.map((p) => h('button', { type: 'button', class: 'btn small', disabled: S.busy.sc, onclick: function () { startChat(p.id); } }, p.name)))
+        : h('p', { class: 'meta' }, 'عضو دیگری نیست.')));
+  }
+  const last = (c) => { const l = msgsOf(c.id).slice(-1)[0]; return l ? l.createdAt : c.createdAt; };
+  const list = S.convs.slice().sort((a, b) => last(b) - last(a));
+  out.push(h('section', { class: 'sec' }, h('h2', null, 'گفتگوها'),
+    list.length ? h('div', { class: 'sec' }, list.map(convRow)) : h('p', { class: 'meta' }, mgr ? 'هنوز گفتگویی نیست.' : 'هنوز گفتگویی ندارید. از بالا یک نفر را انتخاب کنید.')));
+  return out;
+}
+
+/* ---------- manager: stats ---------- */
+function fmtDur(msec) {
+  const hrs = msec / 3600000;
+  if (hrs < 1) return 'کمتر از یک ساعت';
+  if (hrs < 48) return fa(Math.round(hrs)) + ' ساعت';
+  return fa(Math.round(hrs / 24 * 10) / 10) + ' روز';
+}
+function statsFor(uid) {
+  const all = S.tasks.filter((t) => t.memberId === uid), ap = all.filter((t) => t.status === 'approved'), td = todayStr();
+  const withDue = ap.filter((t) => t.dueDate && t.approvedAt);
+  const onTime = withDue.filter((t) => t.approvedAt <= new Date(t.dueDate + 'T23:59:59').getTime()).length;
+  const durs = ap.filter((t) => t.approvedAt && t.createdAt).map((t) => t.approvedAt - t.createdAt);
+  return {
+    total: all.length, approved: ap.length, review: all.filter((t) => t.status === 'review').length,
+    queue: all.filter((t) => t.status === 'todo' || t.status === 'rejected').length,
+    overdue: all.filter((t) => t.status !== 'approved' && t.dueDate && t.dueDate < td).length,
+    rejects: all.reduce((n, t) => n + (t.rejectCount || 0), 0),
+    onTime: withDue.length ? Math.round(onTime * 100 / withDue.length) : null,
+    avg: durs.length ? durs.reduce((a, b) => a + b, 0) / durs.length : null
+  };
+}
+const statBox = (label, value, bad) => h('div', { class: 'statbox' + (bad ? ' bad' : '') }, h('b', null, value), h('span', null, label));
+function statsView() {
+  const people = S.users.slice().sort((a, b) => (a.role === b.role ? 0 : a.role === 'member' ? -1 : 1));
+  const all = people.map((p) => ({ p: p, s: statsFor(p.id) }));
+  const tot = all.reduce((a, x) => ({ total: a.total + x.s.total, approved: a.approved + x.s.approved, review: a.review + x.s.review, overdue: a.overdue + x.s.overdue, rejects: a.rejects + x.s.rejects }), { total: 0, approved: 0, review: 0, overdue: 0, rejects: 0 });
+  const out = [h('section', { class: 'card' }, h('h2', null, 'خلاصهٔ کل تیم'),
+    h('div', { class: 'statgrid' }, statBox('کل وظایف', fa(tot.total)), statBox('تأییدشده', fa(tot.approved)), statBox('منتظر تأیید', fa(tot.review)),
+      statBox('مهلت گذشته', fa(tot.overdue), tot.overdue > 0), statBox('بار ردشدن', fa(tot.rejects), tot.rejects > 0)))];
+  all.forEach(function (x) {
+    const s = x.s;
+    out.push(h('article', { class: 'card' },
+      h('div', { class: 'mhead' }, avatar(x.p.name), h('div', { class: 'mname' }, h('h3', null, x.p.name + (x.p.id === S.me.id ? ' (شما)' : '')), x.p.role === 'manager' ? pill('idle', 'مسئول') : null)),
+      s.total ? bar(s.approved / s.total) : h('p', { class: 'meta' }, 'وظیفه‌ای ثبت نشده.'),
+      s.total ? h('div', { class: 'statgrid' },
+        statBox('کل', fa(s.total)), statBox('تأییدشده', fa(s.approved)), statBox('منتظر تأیید', fa(s.review)), statBox('در صف', fa(s.queue)),
+        statBox('مهلت گذشته', fa(s.overdue), s.overdue > 0), statBox('بار ردشدن', fa(s.rejects), s.rejects > 0),
+        statBox('به‌موقع تأیید شده', s.onTime == null ? '—' : fa(s.onTime) + '٪'),
+        statBox('میانگین تا تأیید', s.avg == null ? '—' : fmtDur(s.avg))) : null));
+  });
+  return out;
+}
+
+/* ---------- manager: tasks ---------- */
+function taskForm(mid) {
+  const d = S.drafts['t' + mid] || { title: '', note: '', due: '' };
+  const set = (k) => function (e) { const c = S.drafts['t' + mid] || { title: '', note: '', due: '' }; c[k] = e.target.value; S.drafts['t' + mid] = c; };
+  const setDue = (v) => function () { const c = S.drafts['t' + mid] || { title: '', note: '', due: '' }; c.due = v; S.drafts['t' + mid] = c; render(); };
+  const chip = (label, v) => h('button', { type: 'button', class: 'chip', onclick: setDue(v) }, label);
+  return h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); addTask(mid); } },
+    h('div', { class: 'field' }, h('label', { for: 'tt-' + mid }, 'وظیفهٔ جدید'),
+      h('input', { id: 'tt-' + mid, type: 'text', autocomplete: 'off', value: d.title, oninput: set('title') })),
+    h('div', { class: 'field' }, h('label', { for: 'tn-' + mid }, 'توضیح (اختیاری)'),
+      h('input', { id: 'tn-' + mid, type: 'text', autocomplete: 'off', value: d.note, oninput: set('note') })),
+    h('div', { class: 'field' }, h('label', { for: 'td-' + mid }, 'مهلت انجام (اختیاری)'),
+      h('input', { id: 'td-' + mid, type: 'date', value: d.due || '', oninput: set('due') }),
+      h('div', { class: 'chips' }, chip('امروز', plusDays(0)), chip('فردا', plusDays(1)), chip('۳ روز دیگر', plusDays(3)), chip('یک هفته دیگر', plusDays(7)), d.due ? chip('بدون مهلت', '') : null),
+      d.due ? h('p', { class: 'meta' }, 'مهلت: ' + fmtDay(d.due)) : null),
+    h('div', null, h('button', { type: 'submit', class: 'btn primary small' }, icon('plus'), 'افزودن وظیفه')));
+}
+function rejectForm(t) {
+  return h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); rejectTask(t); } },
+    h('div', { class: 'field' }, h('label', { for: 'rj-' + t.id }, 'دلیل رد (اختیاری)'),
+      h('input', { id: 'rj-' + t.id, type: 'text', autocomplete: 'off', value: S.drafts['rj' + t.id] || '', oninput: function (e) { S.drafts['rj' + t.id] = e.target.value; } })),
+    h('div', { class: 'row2' },
+      h('button', { type: 'submit', class: 'btn reject small' }, icon('x'), 'ثبت رد'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { S.open['rj' + t.id] = false; render(); } }, 'انصراف')));
+}
+function reviewItem(t) {
+  const asking = !!S.open['rj' + t.id];
+  return h('article', { class: 'card rev' },
+    h('div', { class: 'mhead' }, avatar(memberName(t.memberId)),
+      h('div', { class: 'mname' }, h('h3', null, memberName(t.memberId)), pill('rev', 'منتظر تأیید'))),
+    h('p', { class: 'cur' }, h('span', { class: 'lbl' }, 'عضو می‌گوید انجام شده'), h('b', null, t.title), t.note ? h('span', { class: 'note' }, t.note) : null),
+    h('p', { class: 'meta' }, 'ارسال شد ' + ago(t.submittedAt || Date.now())),
+    duePill(t),
+    taskExtras(t),
+    asking ? rejectForm(t) : h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn done', disabled: S.busy[t.id], onclick: function () { approveTask(t); } }, icon('check'), 'تأیید'),
+      h('button', { type: 'button', class: 'btn', disabled: S.busy[t.id], onclick: function () { S.open['rj' + t.id] = true; render(); } }, icon('x'), 'رد کردن')));
+}
+function stateRow(t, sp) {
+  const q = sp.queue;
+  const inQueue = t.status === 'todo' || t.status === 'rejected';
+  const isCur = inQueue && q[0] && q[0].id === t.id;
+  let cls = '', p;
+  if (t.status === 'approved') { cls = 's-ok'; p = pill('ok', 'تأیید شد'); }
+  else if (t.status === 'review') { cls = 's-rev'; p = pill('rev', 'منتظر تأیید'); }
+  else if (t.status === 'rejected') { cls = 's-rej'; p = pill('rej', 'رد شد'); }
+  else if (isCur) { cls = 's-wip'; p = pill('wip', 'در حال انجام'); }
+  else { p = pill('idle', 'در صف'); }
+  const qi = inQueue ? q.indexOf(t) : -1;
+  const controls = [];
+  if (inQueue) {
+    controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت بالاتر', disabled: qi === 0, onclick: function () { moveTask(q, qi, -1); } }, icon('up')));
+    controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت پایین‌تر', disabled: qi === q.length - 1, onclick: function () { moveTask(q, qi, 1); } }, icon('down')));
+  }
+  if (t.status === 'approved') controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'برگرداندن به صف', onclick: function () { reopenTask(t); } }, icon('undo')));
+  controls.push(delButton('t' + t.id, 'حذف وظیفه', function () { delTask(t); }));
+  return h('div', { class: 'trow ' + cls },
+    h('span', { class: 'pos' }, inQueue ? fa(qi + 1) : ''),
+    h('div', { class: 't' }, h('b', null, t.title), p, duePill(t),
+      t.note ? h('small', null, t.note) : null,
+      t.status === 'rejected' && t.rejectNote ? h('small', null, 'دلیل رد: ' + t.rejectNote) : null,
+      taskExtras(t)),
+    controls);
+}
+function detail(m, sp) {
+  const rows = [].concat(sp.queue, sp.review, sp.approved).map((t) => stateRow(t, sp));
+  return h('div', { class: 'detail' },
+    rows.length ? h('div', null, rows) : h('p', { class: 'meta' }, 'هنوز وظیفه‌ای ثبت نشده.'),
+    h('p', { class: 'meta' }, 'با فلش‌ها اولویت کارهای در صف را جابه‌جا کنید. کار بالای صف همان «در حال انجام» است.'));
+}
+function memberCard(m) {
+  const sp = split(m.id), cur = sp.queue[0], last = sp.approved[0], open = !!S.open['m' + m.id];
+  const pills = [];
+  if (!sp.total) pills.push(pill('idle', 'بدون وظیفه'));
+  else {
+    if (cur) pills.push(cur.status === 'rejected' ? pill('rej', 'رد شده، دوباره') : pill('wip', 'در حال انجام'));
+    if (sp.review.length) pills.push(pill('rev', fa(sp.review.length) + ' منتظر تأیید'));
+    if (!cur && !sp.review.length) pills.push(pill('ok', 'همه تأیید شد'));
+  }
+  return h('article', { class: 'card' },
+    h('div', { class: 'mhead' }, avatar(m.name), h('div', { class: 'mname' }, h('h3', null, m.name + (m.id === S.me.id ? ' (شما)' : '')), m.role === 'manager' ? pill('idle', 'مسئول') : null, pills)),
+    sp.total ? bar(sp.approved.length / sp.total) : null,
+    sp.total ? h('p', { class: 'meta' }, fa(sp.approved.length) + ' از ' + fa(sp.total) + ' تأیید شده') : null,
+    cur ? h('p', { class: 'cur' }, h('span', { class: 'lbl' }, 'کار فعلی'), cur.title) : null,
+    last ? h('p', { class: 'meta' }, 'آخرین تأیید: «' + last.title + '» · ' + ago(last.approvedAt || Date.now())) : null,
+    taskForm(m.id),
+    h('div', null, h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['m' + m.id] = !open; render(); } }, 'فهرست وظایف و اولویت', icon(open ? 'up' : 'chev'))),
+    open ? detail(m, sp) : null);
+}
+function managerTasksView() {
+  const out = [];
+  /* members first, then managers (including you, so you can assign yourself tasks) */
+  const mem = S.users.slice().sort((a, b) => (a.role === b.role ? 0 : a.role === 'member' ? -1 : 1));
+  const known = {};
+  mem.forEach((m) => { known[m.id] = true; });
+  const mine = S.tasks.filter((t) => known[t.memberId]);
+  const total = mine.length, okN = mine.filter((t) => t.status === 'approved').length;
+  const reviews = mine.filter(reviewable).sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
+  out.push(h('section', { class: 'sum' },
+    total ? h('p', null, h('strong', null, fa(okN)), ' از ', h('strong', null, fa(total)), ' وظیفه تأیید شده') : h('p', { class: 'meta' }, 'هنوز وظیفه‌ای ثبت نشده'),
+    total ? bar(okN / total) : null));
+  out.push(h('section', { class: 'sec' }, h('h2', null, 'منتظر تأیید شما'),
+    reviews.length ? h('div', { class: 'sec' }, reviews.map(reviewItem)) : h('p', { class: 'meta' }, 'کاری برای بررسی نیست. وقتی عضوی «انجام شد» را بزند، همین‌جا می‌آید.')));
+  if (split(S.me.id).total) out.push(h('section', { class: 'sec' }, myWork(S.me, 'کارهای من')));
+  if (!members().length) {
+    out.push(h('p', { class: 'meta' }, 'هنوز عضوی نیست. از بخش «تیم» عضو اضافه کنید. می‌توانید برای خودتان یا مسئول دیگر هم وظیفه بنویسید.'));
+  }
+  out.push(h('section', { class: 'sec' }, h('h2', null, 'اعضا و مسئول‌ها'), h('div', { class: 'sec' }, mem.map(memberCard))));
+  const ev = mine.filter((t) => t.status === 'approved' && t.approvedAt).sort((a, b) => b.approvedAt - a.approvedAt).slice(0, 8);
+  out.push(h('section', { class: 'sec' }, h('h2', null, 'آخرین تأییدشده‌ها'),
+    ev.length ? h('div', { class: 'card feed' }, ev.map(function (t) {
+      return h('div', { class: 'trow s-ok' }, h('div', { class: 't' }, h('b', null, memberName(t.memberId)), ' · «' + t.title + '»', h('small', null, ago(t.approvedAt))));
+    })) : h('p', { class: 'meta' }, 'هنوز کاری تأیید نشده.')));
+  return out;
+}
+
+/* ---------- manager: team ---------- */
+function personRow(p) {
+  const open = !!S.open['e' + p.id], self = p.id === S.me.id;
+  const nameVal = S.drafts['rn' + p.id] == null ? p.name : S.drafts['rn' + p.id];
+  const detailEl = open ? h('div', { class: 'detail' },
+    h('p', { class: 'meta' }, 'نام کاربری: ', h('code', null, p.username || '-')),
+    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); renamePerson(p); } },
+      h('div', { class: 'field' }, h('label', { for: 'rname-' + p.id }, 'نام نمایشی'),
+        h('input', { id: 'rname-' + p.id, type: 'text', autocomplete: 'off', value: nameVal, oninput: function (e) { S.drafts['rn' + p.id] = e.target.value; } })),
+      h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ نام'))),
+    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); setPinFor(p); } },
+      h('div', { class: 'field' }, h('label', { for: 'np-' + p.id }, 'رمز جدید (دست‌کم ۶ رقم)'),
+        h('input', { id: 'np-' + p.id, class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts['np' + p.id] || '', oninput: function (e) { S.drafts['np' + p.id] = e.target.value; } })),
+      h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ رمز'))),
+    h('div', { class: 'row2' },
+      self ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
+      self ? null : (S.armed === 'p' + p.id
+        ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, p.role === 'member' ? 'تأیید حذف با همهٔ وظایفش' : 'تأیید حذف')
+        : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, icon('trash'), 'حذف')))) : null;
+  return h('article', { class: 'card' },
+    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : ''))),
+      h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['e' + p.id] = !open; render(); } }, 'ویرایش', icon(open ? 'up' : 'chev'))),
+    detailEl);
+}
+function addPersonForm() {
+  const role = S.drafts.pr === 'manager' ? 'manager' : 'member';
+  return h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addPerson(); } },
+    h('h3', null, 'افزودن نفر جدید'),
+    h('div', { class: 'seg', role: 'group', 'aria-label': 'نقش' },
+      h('button', { type: 'button', 'aria-pressed': String(role === 'member'), onclick: function () { S.drafts.pr = 'member'; render(); } }, 'عضو'),
+      h('button', { type: 'button', 'aria-pressed': String(role === 'manager'), onclick: function () { S.drafts.pr = 'manager'; render(); } }, 'مسئول')),
+    h('div', { class: 'field' }, h('label', { for: 'new-name' }, 'نام نمایشی'),
+      h('input', { id: 'new-name', type: 'text', autocomplete: 'off', value: S.drafts.pn || '', oninput: function (e) { S.drafts.pn = e.target.value; } })),
+    h('div', { class: 'field' }, h('label', { for: 'new-user' }, 'نام کاربری (حروف کوچک انگلیسی)'),
+      h('input', { id: 'new-user', class: 'ltr', type: 'text', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', value: S.drafts.pu || '', oninput: function (e) { S.drafts.pu = e.target.value; } })),
+    h('div', { class: 'field' }, h('label', { for: 'new-pin' }, 'رمز (دست‌کم ۶ رقم)'),
+      h('input', { id: 'new-pin', class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts.pp || '', oninput: function (e) { S.drafts.pp = e.target.value; } })),
+    h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: S.busy.add }, icon('plus'), S.busy.add ? 'در حال ساخت…' : 'افزودن')));
+}
+function teamView() {
+  const mg = managers(), ms = members();
+  return [
+    h('section', { class: 'sec' }, h('h2', null, 'مسئول‌ها (' + fa(mg.length) + ')'), h('div', { class: 'sec' }, mg.map(personRow))),
+    h('section', { class: 'sec' }, h('h2', null, 'اعضا (' + fa(ms.length) + ')'),
+      ms.length ? h('div', { class: 'sec' }, ms.map(personRow)) : h('p', { class: 'meta' }, 'هنوز عضوی نیست.')),
+    addPersonForm(),
+    pinSection()
+  ];
+}
+
+/* ---------- member ---------- */
+function myWork(m, heading) {
+  const sp = split(m.id), cur = sp.queue[0], out = [];
+  out.push(h('div', { class: 'hello' },
+    h('div', null, h('h2', null, heading),
+      h('p', { class: 'meta' }, sp.total ? fa(sp.approved.length) + ' از ' + fa(sp.total) + ' کار تأیید شده' : 'هنوز کاری برای شما ثبت نشده'))));
+  if (sp.total) out.push(bar(sp.approved.length / sp.total));
+  if (cur) {
+    const rej = cur.status === 'rejected';
+    out.push(h('section', { class: 'card focus' + (rej ? ' rej' : '') },
+      h('div', { class: 'chips' }, rej ? pill('rej', 'رد شد، دوباره انجام دهید') : pill('wip', 'در حال انجام'), duePill(cur)),
+      h('h3', { class: 'big' }, cur.title),
+      cur.note ? h('p', { class: 'note' }, cur.note) : null,
+      rej ? h('div', { class: 'notice rej' }, cur.rejectNote ? 'دلیل رد: ' + cur.rejectNote : 'مسئول این کار را تأیید نکرد.') : null,
+      taskExtras(cur),
+      h('button', { type: 'button', class: 'btn done big', disabled: S.busy[cur.id], onclick: function () { submitTask(cur, true); } }, icon('check'), 'انجام شد')));
+  } else if (sp.total && !sp.review.length) {
+    out.push(h('div', { class: 'empty' }, h('h3', null, 'همهٔ کارها تأیید شد'), h('p', { class: 'meta' }, 'وقتی مسئول وظیفهٔ تازه‌ای اضافه کند، همین‌جا ظاهر می‌شود.')));
+  } else if (!sp.total) {
+    out.push(h('div', { class: 'empty' }, h('h3', null, 'وظیفه‌ای در صف نیست'), h('p', { class: 'meta' }, 'مسئول وظیفه‌ها را اضافه می‌کند و اینجا می‌بینید.')));
+  } else {
+    out.push(h('div', { class: 'empty' }, h('h3', null, 'کار دیگری در صف نیست'), h('p', { class: 'meta' }, 'بقیهٔ کارها منتظر تأیید هستند.')));
+  }
+  if (sp.review.length) {
+    out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'منتظر تأیید مسئول'),
+      h('div', { class: 'card feed' }, sp.review.map(function (t) {
+        return h('div', { class: 'trow s-rev' }, h('div', { class: 't' }, h('b', null, t.title), pill('rev', 'منتظر تأیید'), h('small', null, 'ارسال شد ' + ago(t.submittedAt || Date.now())), taskExtras(t)),
+          h('button', { type: 'button', class: 'btn small', disabled: S.busy[t.id], onclick: function () { submitTask(t, false); } }, icon('undo'), 'پس‌گرفتن'));
+      }))));
+  }
+  if (sp.queue.length > 1) {
+    out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'کارهای بعدی'),
+      h('div', { class: 'card feed' }, sp.queue.slice(1).map(function (t, i) {
+        return h('div', { class: 'trow' + (t.status === 'rejected' ? ' s-rej' : '') }, h('span', { class: 'pos' }, fa(i + 2)),
+          h('div', { class: 't' }, h('b', null, t.title), t.status === 'rejected' ? pill('rej', 'رد شد') : null, duePill(t), t.note ? h('small', null, t.note) : null, taskExtras(t)));
+      }))));
+  }
+  if (sp.approved.length) {
+    const open = !!S.open.doneList;
+    out.push(h('section', { class: 'sec' },
+      h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open.doneList = !open; render(); } }, 'تأیید‌شده‌ها (' + fa(sp.approved.length) + ')', icon(open ? 'up' : 'chev')),
+      open ? h('div', { class: 'card feed' }, sp.approved.map(function (t) {
+        return h('div', { class: 'trow s-ok' }, h('div', { class: 't' }, h('b', null, t.title), pill('ok', 'تأیید شد'), h('small', null, t.approvedAt ? ago(t.approvedAt) : '')));
+      })) : null));
+  }
+  return out;
+}
+function memberView() {
+  const out = myWork(S.me, 'سلام ' + S.me.name);
+  out.push(pinSection());
+  return out;
+}
+
+function build() {
+  let out = [header(), statusLine()];
+  if (!S.configured) out.push(setupView());
+  else if (!S.authReady) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
+  else if (!S.fbUser) out.push(loginView());
+  else if (!S.meLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
+  else if (!S.me) out.push(noAccountView());
+  else if (S.failed) { /* banner above explains */ }
+  else if (isManager()) {
+    if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
+    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+  } else {
+    if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
+    else { out.push(nav()); out = out.concat(S.tab === 'chat' ? chatView() : memberView()); }
+  }
+  out.push(viewerEl());
+  return h('div', { style: 'display:grid;gap:20px' }, out);
+}
+function render() {
+  const f = document.activeElement;
+  const fid = f && f.id;
+  let ss = null, se = null;
+  try { ss = f.selectionStart; se = f.selectionEnd; } catch (e) {}
+  markSeen();
+  const oldTh = document.getElementById('thread');
+  const prevTop = oldTh ? oldTh.scrollTop : null;
+  app.replaceChildren(build());
+  const th = document.getElementById('thread');
+  if (th) {
+    const key = S.chatOpen + ':' + th.childElementCount;
+    if (prevTop == null || S.lastThread !== key) th.scrollTop = th.scrollHeight; else th.scrollTop = prevTop;
+    S.lastThread = key;
+  }
+  if (fid) {
+    const el = document.getElementById(fid);
+    if (el) { el.focus(); try { if (ss != null) el.setSelectionRange(ss, se); } catch (e) {} }
+  }
+}
+
+/* ---------- data ---------- */
+const ms = (v) => (v ? Date.parse(v) : null);
+function normStatus(x) { return (x === 'review' || x === 'approved' || x === 'rejected') ? x : 'todo'; }
+function mapProfile(x) {
+  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), createdAt: ms(x.created_at) || 0 };
+}
+function mapTask(x) {
+  return {
+    id: x.id, title: String(x.title || ''), note: String(x.note || ''), memberId: x.member_id, order: Number(x.position) || 0,
+    status: normStatus(x.status), submittedAt: ms(x.submitted_at), approvedAt: ms(x.approved_at),
+    rejectedAt: ms(x.rejected_at), rejectNote: String(x.reject_note || ''),
+    dueDate: x.due_date ? String(x.due_date).slice(0, 10) : '', rejectCount: Number(x.reject_count) || 0, createdAt: ms(x.created_at) || 0
+  };
+}
+const mapFile = (x) => ({ id: x.id, taskId: x.task_id, uploaderId: x.uploader_id, name: String(x.name || ''), thumb: String(x.thumb || ''), mime: String(x.mime || 'image/jpeg'), size: Number(x.size) || 0, createdAt: ms(x.created_at) || 0 });
+const mapComment = (x) => ({ id: x.id, taskId: x.task_id, authorId: x.author_id, body: String(x.body || ''), createdAt: ms(x.created_at) || 0 });
+const mapConv = (x) => ({ id: x.id, title: String(x.title || ''), createdAt: ms(x.created_at) || 0 });
+const mapCmem = (x) => ({ convId: x.conv_id, userId: x.user_id });
+const mapMsg = (x) => ({ id: x.id, convId: x.conv_id, authorId: x.author_id, body: String(x.body || ''), createdAt: ms(x.created_at) || 0, fileName: x.file_name || '', fileMime: x.file_mime || '', fileSize: Number(x.file_size) || 0 });
+const mapDir = (x) => ({ id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member' });
+/* A failed refresh keeps what is on screen and shows a banner. Only a failed first load blocks the page. */
+function loadFailed(firstLoad) {
+  S.live = false; S.slow = true;
+  if (firstLoad) S.failed = true;
+  render();
+}
+
+function loadFiles() {
+  if (!sb || !S.me) return Promise.resolve();
+  const uid = S.me.id;
+  return sb.from('task_files').select('id,task_id,uploader_id,name,thumb,mime,size,created_at').order('created_at', { ascending: true }).then(function (r) {
+    if (!S.me || S.me.id !== uid || r.error) return;
+    S.files = r.data.map(mapFile); render();
+  }).catch(function () {});
+}
+function loadComments(tid) {
+  if (!sb || !S.me) return Promise.resolve();
+  return sb.from('task_comments').select('*').eq('task_id', tid).order('created_at', { ascending: true }).then(function (r) {
+    if (r.error) return;
+    S.comments[tid] = r.data.map(mapComment); render();
+  }).catch(function () {});
+}
+function loadOpenComments() { Object.keys(S.open).forEach(function (k) { if (k.charAt(0) === 'x' && S.open[k]) loadComments(k.slice(1)); }); }
+let loadingChat = false, againChat = false;
+function loadChat() {
+  if (!sb || !S.me) return Promise.resolve();
+  if (loadingChat) { againChat = true; return Promise.resolve(); }
+  loadingChat = true;
+  const uid = S.me.id;
+  return Promise.all([
+    sb.from('conversations').select('*'),
+    sb.from('conv_members').select('*'),
+    sb.from('messages').select('id,conv_id,author_id,body,created_at,file_name,file_mime,file_size').order('created_at', { ascending: false }).limit(1000),
+    sb.rpc('team_directory')
+  ]).then(function (rs) {
+    if (!S.me || S.me.id !== uid) return;
+    if (rs.some((r) => r.error)) { if (!S.cLoaded) { S.chatErr = true; render(); } return; }
+    const prev = {};
+    S.msgs.forEach((m) => { prev[m.id] = true; });
+    S.convs = rs[0].data.map(mapConv); S.cmem = rs[1].data.map(mapCmem);
+    S.msgs = rs[2].data.map(mapMsg).reverse(); S.dir = rs[3].data.map(mapDir);
+    const first = !S.cLoaded;
+    S.cLoaded = true; S.chatErr = false;
+    if (first) loadSeen();
+    else {
+      const fresh = S.msgs.filter((m) => !prev[m.id] && m.authorId !== uid && !(S.tab === 'chat' && S.chatOpen === m.convId) && S.cmem.some((x) => x.convId === m.convId && x.userId === uid));
+      if (fresh.length) showToast('پیام تازه از ' + nameOf(fresh[fresh.length - 1].authorId));
+    }
+    render();
+  }).catch(function () { if (!S.cLoaded) { S.chatErr = true; render(); } })
+    .then(function () { loadingChat = false; if (againChat) { againChat = false; return loadChat(); } });
+}
+
+let loadingTasks = false, againTasks = false;
+function loadTasks() {
+  if (!sb || !S.me) return Promise.resolve();
+  if (loadingTasks) { againTasks = true; return Promise.resolve(); }
+  loadingTasks = true;
+  const uid = S.me.id;
+  return sb.from('tasks').select('*').then(function (r) {
+    if (!S.me || S.me.id !== uid) return;
+    if (r.error) { loadFailed(!S.tLoaded); return; }
+    const prev = {};
+    S.tasks.forEach((t) => { prev[t.id] = t.status; });
+    const next = r.data.map(mapTask);
+    if (S.tLoaded) {
+      const mgr = isManager(), mine = S.me.id, now = Date.now();
+      next.forEach(function (t) {
+        const was = prev[t.id];
+        if (!was || was === t.status || (ownTouch[t.id] && now - ownTouch[t.id] < 5000)) return;
+        if (t.memberId === mine && was === 'review' && t.status === 'approved') showToast('«' + t.title + '» تأیید شد');
+        else if (t.memberId === mine && was === 'review' && t.status === 'rejected') showToast('«' + t.title + '» رد شد. دوباره انجامش دهید.');
+        else if (mgr && t.status === 'review' && t.memberId !== mine) showToast(memberName(t.memberId) + ' کار «' + t.title + '» را برای تأیید فرستاد');
+      });
+    }
+    S.tasks = next; S.tLoaded = true; S.failed = false; S.slow = false;
+    render();
+  }).catch(function () { loadFailed(!S.tLoaded); })
+    .then(function () { loadingTasks = false; if (againTasks) { againTasks = false; return loadTasks(); } });
+}
+function loadUsers() {
+  if (!sb || !isManager()) return Promise.resolve();
+  const uid = S.me.id;
+  return sb.from('profiles').select('*').order('created_at', { ascending: true }).then(function (r) {
+    if (!S.me || S.me.id !== uid) return;
+    if (r.error) { loadFailed(!S.uLoaded); return; }
+    S.users = r.data.map(mapProfile); S.uLoaded = true; S.failed = false; S.slow = false;
+    render();
+  }).catch(function () { loadFailed(!S.uLoaded); });
+}
+function loadMe() {
+  const u = S.fbUser;
+  if (!sb || !u) return Promise.resolve();
+  return sb.from('profiles').select('*').eq('id', u.id).maybeSingle().then(function (r) {
+    if (!S.fbUser || S.fbUser.id !== u.id) return;
+    if (r.error) { if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } return; }
+    if (!r.data) { unsubscribe(); S.me = null; S.meLoaded = true; render(); return; }
+    const me = mapProfile(r.data);
+    const changed = !S.me || S.me.role !== me.role;
+    S.me = me; S.meLoaded = true;
+    if (changed) startData();
+    render();
+  }).catch(function () { if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
+}
+
+function unsubscribe() {
+  if (channel) { try { sb.removeChannel(channel); } catch (e) {} channel = null; }
+  if (poll) { clearInterval(poll); poll = null; }
+}
+function refreshAll() {
+  if (!S.me) return;
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments();
+  if (isManager()) loadUsers(); else loadMe();
+}
+function startData() {
+  unsubscribe();
+  S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
+  resetExtra();
+  loadTasks(); loadFiles(); loadChat();
+  if (isManager()) loadUsers();
+  /* Realtime pushes changes. A slow poll covers a dropped connection. */
+  channel = sb.channel('karrah-' + S.me.id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, function () { loadTasks(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, function () { if (isManager()) loadUsers(); else loadMe(); loadChat(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_files' }, function () { loadFiles(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_comments' }, function () { loadOpenComments(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, function () { loadChat(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conv_members' }, function () { loadChat(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, function () { loadChat(); })
+    .subscribe(function (status) { S.live = status === 'SUBSCRIBED'; render(); });
+  poll = setInterval(function () { if (!document.hidden) refreshAll(); }, 20000);
+}
+function onSession(session) {
+  S.authReady = true;
+  const u = session ? session.user : null;
+  if (u && S.fbUser && S.fbUser.id === u.id) { S.fbUser = u; return; }
+  unsubscribe();
+  S.fbUser = u; S.me = null; S.meLoaded = false; S.users = []; S.tasks = []; resetExtra();
+  S.uLoaded = false; S.tLoaded = false; S.live = false; S.slow = false; S.failed = false;
+  if (u) loadMe();
+  render();
+}
+function init() {
+  render();
+  if (!configured) return;
+  setInterval(function () {
+    const a = document.activeElement;
+    if (!S.me || document.hidden || (a && a.tagName === 'INPUT')) return;
+    render();
+  }, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshAll(); });
+  /* Never call the database from inside this callback directly, so defer it. */
+  sb.auth.onAuthStateChange(function (event, session) { setTimeout(function () { onSession(session); }, 0); });
+}
+init();
+})();
+</script>
+</body>
+</html>
