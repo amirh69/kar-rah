@@ -251,6 +251,7 @@ function icon(n) {
   return h('span', { class: 'ic', 'aria-hidden': 'true', html: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + P[n] + '</svg>' });
 }
 const fa = (n) => Number(n).toLocaleString('fa-IR');
+const faYear = (n) => String(n).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 function normDigits(s) {
   return String(s).replace(/[۰-۹]/g, (c) => String(c.charCodeAt(0) - 1776))
     .replace(/[٠-٩]/g, (c) => String(c.charCodeAt(0) - 1632));
@@ -273,6 +274,38 @@ function showToast(msg) {
   clearTimeout(tt);
   tt = setTimeout(function () { toastEl.replaceChildren(); }, 5000);
 }
+/* ---------- notifications ---------- */
+const canSys = () => 'Notification' in window && Notification.permission === 'granted';
+function sysNotify(body, tag) {
+  if (!canSys()) return;
+  const opts = { body: body, tag: tag || 'karrah', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'fa' };
+  try {
+    const n = new Notification('کارراه', opts);   /* کامپیوتر */
+    n.onclick = function () { try { window.focus(); n.close(); } catch (e) {} };
+    return;
+  } catch (e) { /* اندروید فقط از راه service worker اجازه می‌دهد */ }
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+      navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.showNotification('کارراه', opts); }).catch(function () {});
+    }
+  } catch (e) {}
+}
+function alertUser(msg, tag) {
+  showToast(msg);
+  if (document.hidden) sysNotify(msg, tag);
+}
+function askNotify() {
+  try {
+    const r = Notification.requestPermission();
+    if (r && r.then) r.then(function () { render(); }); else render();
+  } catch (e) { render(); }
+}
+function notifyBanner() {
+  if (!S.me || S.notifHide || !('Notification' in window) || Notification.permission !== 'default') return null;
+  return h('div', { class: 'banner' }, 'برای اینکه وظیفه و پیام تازه را حتی وقتی برنامه در پس‌زمینه است ببینید، اعلان‌ها را فعال کنید. ',
+    h('button', { type: 'button', class: 'btn small', onclick: askNotify }, 'فعال‌کردن اعلان'), ' ',
+    h('button', { type: 'button', class: 'btn small', onclick: function () { S.notifHide = true; render(); } }, 'بعداً'));
+}
 function bar(frac) {
   const i = h('i');
   i.style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
@@ -285,8 +318,63 @@ function dayStr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-'
 const todayStr = () => dayStr(new Date());
 function plusDays(n) { const d = new Date(); d.setDate(d.getDate() + n); return dayStr(d); }
 function fmtDay(x) {
-  try { return new Date(x + 'T12:00:00').toLocaleDateString('fa-IR-u-ca-persian', { month: 'long', day: 'numeric' }); } catch (e) { return x; }
+  const j = isoToJ(x);
+  return j ? fa(j.jd) + ' ' + J_MONTHS[j.jm - 1] : x;
 }
+
+/* ---------- Persian (Jalali) calendar ---------- */
+const jdiv = (a, b) => Math.trunc(a / b);
+const J_BREAKS = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178];
+function jalCal(jy) {
+  const bl = J_BREAKS.length, gy = jy + 621;
+  let leapJ = -14, jp = J_BREAKS[0], jm, jump = 0, n, i;
+  for (i = 1; i < bl; i += 1) {
+    jm = J_BREAKS[i]; jump = jm - jp;
+    if (jy < jm) break;
+    leapJ += jdiv(jump, 33) * 8 + jdiv(jump % 33, 4); jp = jm;
+  }
+  n = jy - jp;
+  leapJ += jdiv(n, 33) * 8 + jdiv(n % 33 + 3, 4);
+  if (jump % 33 === 4 && jump - n === 4) leapJ += 1;
+  const leapG = jdiv(gy, 4) - jdiv((jdiv(gy, 100) + 1) * 3, 4) - 150;
+  const march = 20 + leapJ - leapG;
+  if (jump - n < 6) n = n - jump + jdiv(jump + 4, 33) * 33;
+  let leap = (((n + 1) % 33) - 1) % 4;
+  if (leap === -1) leap = 4;
+  return { leap: leap, gy: gy, march: march };
+}
+function g2d(gy, gm, gd) {
+  let d = jdiv((gy + jdiv(gm - 8, 6) + 100100) * 1461, 4) + jdiv(153 * ((gm + 9) % 12) + 2, 5) + gd - 34840408;
+  d = d - jdiv(jdiv(gy + 100100 + jdiv(gm - 8, 6), 100) * 3, 4) + 752;
+  return d;
+}
+function d2g(jdn) {
+  let j = 4 * jdn + 139361631;
+  j = j + jdiv(jdiv(4 * jdn + 183187720, 146097) * 3, 4) * 4 - 3908;
+  const i = jdiv(j % 1461, 4) * 5 + 308;
+  const gd = jdiv(i % 153, 5) + 1, gm = jdiv(i, 153) % 12 + 1, gy = jdiv(j, 1461) - 100100 + jdiv(8 - gm, 6);
+  return { gy: gy, gm: gm, gd: gd };
+}
+function j2d(jy, jm, jd) { const r = jalCal(jy); return g2d(r.gy, 3, r.march) + (jm - 1) * 31 - jdiv(jm, 7) * (jm - 7) + jd - 1; }
+function d2j(jdn) {
+  const g = d2g(jdn);
+  let jy = g.gy - 621;
+  const r = jalCal(jy), jdn1f = g2d(g.gy, 3, r.march);
+  let k = jdn - jdn1f, jm, jd;
+  if (k >= 0) {
+    if (k <= 185) { return { jy: jy, jm: 1 + jdiv(k, 31), jd: k % 31 + 1 }; }
+    k -= 186;
+  } else {
+    jy -= 1; k += 179;
+    if (r.leap === 1) k += 1;
+  }
+  jm = 7 + jdiv(k, 30); jd = k % 30 + 1;
+  return { jy: jy, jm: jm, jd: jd };
+}
+const J_MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+function isoToJ(iso) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? d2j(g2d(+m[1], +m[2], +m[3])) : null; }
+function jToIso(jy, jm, jd) { const g = d2g(j2d(jy, jm, jd)); return g.gy + '-' + pad2(g.gm) + '-' + pad2(g.gd); }
+function jValid(jy, jm, jd) { const x = d2j(j2d(jy, jm, jd)); return x.jy === jy && x.jm === jm && x.jd === jd; }
 function duePill(t) {
   if (!t.dueDate || t.status === 'approved') return null;
   const td = todayStr();
@@ -299,6 +387,24 @@ function nameOf(id) {
   if (S.me && S.me.id === id) return S.me.name;
   const d = S.dir.filter((p) => p.id === id)[0] || S.users.filter((p) => p.id === id)[0];
   return d ? d.name : 'حذف‌شده';
+}
+function isOwnerMe() { return !!S.me && !!S.me.isOwner; }
+function targetIsManager(t) { const p = personById(t.memberId); return !!p && p.role === 'manager'; }
+/* manager's own task made by himself: no approval needed */
+function selfMade(t) { return !!S.me && targetIsManager(t) && t.memberId === S.me.id && (t.createdBy === S.me.id || (!t.createdBy && managers().length <= 1)); }
+/* who may approve / reject / reopen */
+function canDecide(t) {
+  if (!isManager()) return false;
+  if (isOwnerMe()) return true;
+  if (!targetIsManager(t)) return true;
+  if (t.createdBy) return t.createdBy === S.me.id;
+  return t.memberId !== S.me.id || managers().length <= 1;
+}
+/* who may delete */
+function canDelete(t) {
+  if (!isManager()) return false;
+  if (isOwnerMe() || !targetIsManager(t)) return true;
+  return !t.createdBy || t.createdBy === S.me.id;
 }
 function isManager() { return !!S.me && S.me.role === 'manager'; }
 function everyone() { return isManager() ? S.users : (S.me ? [S.me] : []); }
@@ -447,12 +553,13 @@ function addTask(mid) {
   if (!title) return;
   const note = (d.note || '').trim();
   const due = /^\d{4}-\d{2}-\d{2}$/.test(d.due || '') ? d.due : '';
-  S.drafts['t' + mid] = { title: '', note: '', due: '' };
+  S.drafts['t' + mid] = { title: '', note: '', due: '' }; delete S.drafts['jp' + mid];
   render();
   const f = document.getElementById('tt-' + mid);
   if (f) f.focus();
   guard(function () {
-    const row = { title: title, note: note, member_id: mid, position: Date.now(), status: 'todo' };
+    S.lastOwnAdd = Date.now();
+    const row = { title: title, note: note, member_id: mid, position: Date.now(), status: 'todo', created_by: S.me.id };
     if (due) row.due_date = due;
     return sb.from('tasks').insert(row).then(ok)
       .then(function () { return loadTasks(); });
@@ -463,27 +570,43 @@ function submitTask(t, flag) {
   if (S.busy[t.id] || !S.me || t.memberId !== S.me.id) return;
   S.busy[t.id] = true; render();
   guard(function () {
-    const data = flag ? { status: 'review', submitted_at: iso(), reject_note: '' } : { status: 'todo', submitted_at: null };
-    return upd(t.id, data).then(function () { if (flag) showToast('برای تأیید مسئول فرستاده شد.'); });
+    const direct = flag && selfMade(t);
+    const data = direct ? { status: 'approved', submitted_at: iso(), approved_at: iso(), reject_note: '' }
+      : flag ? { status: 'review', submitted_at: iso(), reject_note: '' } : { status: 'todo', submitted_at: null };
+    return upd(t.id, data).then(function () {
+      if (direct) showToast('انجام شد و ثبت شد.');
+      else if (flag) showToast(targetIsManager(t) && t.createdBy && t.createdBy !== S.me.id ? 'برای تأیید ' + nameOf(t.createdBy) + ' فرستاده شد.' : 'برای تأیید مسئول فرستاده شد.');
+    });
   }).then(function () { delete S.busy[t.id]; render(); });
 }
 /* manager: approve or reject */
 function approveTask(t) {
-  if (!isManager() || S.busy[t.id]) return;
+  if (!canDecide(t) || S.busy[t.id]) return;
   S.busy[t.id] = true; render();
   guard(function () { return upd(t.id, { status: 'approved', approved_at: iso() }); })
     .then(function () { delete S.busy[t.id]; render(); });
 }
 function rejectTask(t) {
-  if (!isManager() || S.busy[t.id]) return;
+  if (!canDecide(t) || S.busy[t.id]) return;
   const note = (S.drafts['rj' + t.id] || '').trim();
   S.busy[t.id] = true; S.open['rj' + t.id] = false; S.drafts['rj' + t.id] = ''; render();
   guard(function () { return upd(t.id, { status: 'rejected', rejected_at: iso(), reject_note: note }); })
     .then(function () { delete S.busy[t.id]; render(); });
 }
 function reopenTask(t) {
+  if (!canDecide(t)) return;
+  guard(function () { return upd(t.id, { status: 'todo', approved_at: null, submitted_at: null }); });
+}
+/* owner: approve / reject straight from the list */
+function ownerApprove(t) { if (!isOwnerMe()) return; guard(function () { return upd(t.id, { status: 'approved', approved_at: iso() }); }); }
+function ownerReject(t) { if (!isOwnerMe()) return; guard(function () { return upd(t.id, { status: 'rejected', rejected_at: iso(), approved_at: null }); }); }
+function saveEdit(t) {
   if (!isManager()) return;
-  guard(function () { return upd(t.id, { status: 'todo', approved_at: null }); });
+  const d = S.drafts['te' + t.id]; if (!d) return;
+  const title = (d.title || '').trim(); if (!title) return;
+  const due = /^\d{4}-\d{2}-\d{2}$/.test(d.due || '') ? d.due : null;
+  S.open['ed' + t.id] = false; delete S.drafts['te' + t.id]; delete S.drafts['jpe' + t.id]; render();
+  guard(function () { return upd(t.id, { title: title, note: (d.note || '').trim(), due_date: due }); });
 }
 function moveTask(list, i, dir) {
   if (!isManager()) return;
@@ -494,7 +617,7 @@ function moveTask(list, i, dir) {
   });
 }
 function delTask(t) {
-  if (!isManager()) return;
+  if (!canDelete(t)) return;
   guard(function () {
     touch(t.id);
     return sb.from('tasks').delete().eq('id', t.id).select('id').then(noRows).then(function () { return loadTasks(); });
@@ -523,7 +646,7 @@ function header() {
     who);
 }
 function reviewable(t) {
-  return t.status === 'review' && !!personById(t.memberId) && (t.memberId !== S.me.id || managers().length <= 1);
+  return t.status === 'review' && !!personById(t.memberId) && canDecide(t);
 }
 function nav() {
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal();
@@ -574,6 +697,41 @@ function pinSection() {
       h('div', { class: 'field' }, h('label', { for: 'pw' }, 'رمز جدید (دست‌کم ۶ رقم)'),
         h('input', { id: 'pw', class: 'ltr', type: 'password', inputmode: 'numeric', autocomplete: 'new-password', value: S.drafts.pw || '', oninput: function (e) { S.drafts.pw = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn primary small' }, 'ذخیرهٔ رمز'))) : null);
+}
+
+/* ---------- Telegram notifications (optional; needs telegram.sql) ---------- */
+function loadTg() {
+  if (!sb || !S.me) return Promise.resolve();
+  return sb.rpc('tg_status').then(function (r) {
+    const was = S.tg && S.tg.linked;
+    S.tg = r.error ? null : r.data;
+    if (S.tg && S.tg.linked) S.tgLink = '';
+    if (!!was !== !!(S.tg && S.tg.linked)) render();
+    else if (r.error === null && !S.tgShown) { S.tgShown = true; render(); }
+  }).catch(function () { S.tg = null; });
+}
+function tgConnect() {
+  guard(function () {
+    return sb.rpc('tg_link_code').then(ok).then(function (r) {
+      S.tgLink = 'https://t.me/' + S.tg.bot + '?start=' + r.data; render();
+    });
+  });
+}
+function tgDisconnect() {
+  guard(function () { return sb.rpc('tg_unlink').then(ok).then(function () { S.tgLink = ''; return loadTg(); }).then(render); });
+}
+function tgSection() {
+  if (!S.tg || !S.tg.enabled) return null;
+  return h('section', { class: 'card form' },
+    h('h3', null, 'اعلان تلگرام'),
+    S.tg.linked
+      ? [h('p', { class: 'meta' }, 'وصل است. وظیفه و پیام تازه را حتی وقتی برنامه بسته است در تلگرام می‌گیرید.'),
+         h('div', null, h('button', { type: 'button', class: 'btn small', onclick: tgDisconnect }, 'قطع اتصال'))]
+      : [h('p', { class: 'meta' }, 'با وصل‌کردن تلگرام، وظیفه و پیام تازه را حتی وقتی برنامه بسته است می‌گیرید. تلگرام باید روی گوشی نصب باشد.'),
+         S.tgLink
+           ? h('div', { class: 'sec' }, h('a', { class: 'btn primary small', href: S.tgLink, target: '_blank', rel: 'noopener' }, 'باز کردن تلگرام'),
+               h('p', { class: 'meta' }, 'در تلگرام دکمهٔ Start را بزنید و بعد به همین برنامه برگردید.'))
+           : h('div', null, h('button', { type: 'button', class: 'btn primary small', onclick: tgConnect }, 'اتصال تلگرام'))]);
 }
 
 /* ---------- per-task photos and chat ---------- */
@@ -943,10 +1101,33 @@ function statsView() {
 }
 
 /* ---------- manager: tasks ---------- */
+function jalaliPicker(mid, d) {
+  const cur = isoToJ(d.due), part = S.drafts['jp' + mid] || {};
+  const y = cur ? cur.jy : part.y || 0, m = cur ? cur.jm : part.m || 0, dd = cur ? cur.jd : part.d || 0;
+  const thisYear = d2j(g2d(+todayStr().slice(0, 4), +todayStr().slice(5, 7), +todayStr().slice(8, 10))).jy;
+  const apply = function (ny, nm, nd) {
+    S.drafts['jp' + mid] = { y: ny, m: nm, d: nd };
+    const c = S.drafts['t' + mid] || { title: '', note: '', due: '' };
+    if (ny && nm && nd) {
+      while (nd > 28 && !jValid(ny, nm, nd)) nd -= 1;
+      c.due = jToIso(ny, nm, nd); S.drafts['jp' + mid] = { y: ny, m: nm, d: nd };
+    } else c.due = '';
+    S.drafts['t' + mid] = c; render();
+  };
+  const sel = (id, label, opts, val, onch) => h('select', { id: id, 'aria-label': label, onchange: function (e) { onch(+e.target.value); } },
+    h('option', { value: '0' }, label), opts.map((o) => h('option', { value: String(o[0]), selected: o[0] === val }, o[1])));
+  const days = []; for (let i = 1; i <= 31; i += 1) days.push([i, fa(i)]);
+  const years = []; for (let i = thisYear; i <= thisYear + 3; i += 1) years.push([i, faYear(i)]);
+  if (y && y < thisYear) years.unshift([y, faYear(y)]);
+  return h('div', { class: 'chips' },
+    sel('tdd-' + mid, 'روز', days, dd, function (v) { apply(y, m, v); }),
+    sel('tdm-' + mid, 'ماه', J_MONTHS.map((n, i) => [i + 1, n]), m, function (v) { apply(y, v, dd); }),
+    sel('tdy-' + mid, 'سال', years, y, function (v) { apply(v, m, dd); }));
+}
 function taskForm(mid) {
   const d = S.drafts['t' + mid] || { title: '', note: '', due: '' };
   const set = (k) => function (e) { const c = S.drafts['t' + mid] || { title: '', note: '', due: '' }; c[k] = e.target.value; S.drafts['t' + mid] = c; };
-  const setDue = (v) => function () { const c = S.drafts['t' + mid] || { title: '', note: '', due: '' }; c.due = v; S.drafts['t' + mid] = c; render(); };
+  const setDue = (v) => function () { const c = S.drafts['t' + mid] || { title: '', note: '', due: '' }; c.due = v; S.drafts['t' + mid] = c; delete S.drafts['jp' + mid]; render(); };
   const chip = (label, v) => h('button', { type: 'button', class: 'chip', onclick: setDue(v) }, label);
   return h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); addTask(mid); } },
     h('div', { class: 'field' }, h('label', { for: 'tt-' + mid }, 'وظیفهٔ جدید'),
@@ -954,10 +1135,26 @@ function taskForm(mid) {
     h('div', { class: 'field' }, h('label', { for: 'tn-' + mid }, 'توضیح (اختیاری)'),
       h('input', { id: 'tn-' + mid, type: 'text', autocomplete: 'off', value: d.note, oninput: set('note') })),
     h('div', { class: 'field' }, h('label', { for: 'td-' + mid }, 'مهلت انجام (اختیاری)'),
-      h('input', { id: 'td-' + mid, type: 'date', value: d.due || '', oninput: set('due') }),
+      jalaliPicker(mid, d),
       h('div', { class: 'chips' }, chip('امروز', plusDays(0)), chip('فردا', plusDays(1)), chip('۳ روز دیگر', plusDays(3)), chip('یک هفته دیگر', plusDays(7)), d.due ? chip('بدون مهلت', '') : null),
       d.due ? h('p', { class: 'meta' }, 'مهلت: ' + fmtDay(d.due)) : null),
     h('div', null, h('button', { type: 'submit', class: 'btn primary small' }, icon('plus'), 'افزودن وظیفه')));
+}
+function editForm(t) {
+  const k = 'te' + t.id, mid = 'e' + t.id;
+  if (!S.drafts[k]) S.drafts[k] = { title: t.title, note: t.note, due: t.dueDate };
+  const d = S.drafts[k];
+  if (d.due && !S.drafts['jp' + mid]) { /* picker reads d.due */ }
+  const set = (f) => function (e) { S.drafts[k][f] = e.target.value; };
+  /* the picker writes to drafts['t'+mid]; keep it in sync with the edit draft */
+  S.drafts['t' + mid] = d;
+  return h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); saveEdit(t); } },
+    h('div', { class: 'field' }, h('label', { for: 'et-' + t.id }, 'عنوان'), h('input', { id: 'et-' + t.id, type: 'text', autocomplete: 'off', value: d.title, oninput: set('title') })),
+    h('div', { class: 'field' }, h('label', { for: 'en-' + t.id }, 'توضیح'), h('input', { id: 'en-' + t.id, type: 'text', autocomplete: 'off', value: d.note, oninput: set('note') })),
+    h('div', { class: 'field' }, h('label', null, 'مهلت'), jalaliPicker(mid, d),
+      h('div', { class: 'chips' }, h('button', { type: 'button', class: 'chip', onclick: function () { d.due = ''; delete S.drafts['jp' + mid]; render(); } }, 'بدون مهلت'))),
+    h('div', { class: 'row2' }, h('button', { type: 'submit', class: 'btn primary small' }, 'ذخیره'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { S.open['ed' + t.id] = false; delete S.drafts[k]; delete S.drafts['t' + mid]; render(); } }, 'انصراف')));
 }
 function rejectForm(t) {
   return h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); rejectTask(t); } },
@@ -996,13 +1193,19 @@ function stateRow(t, sp) {
     controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت بالاتر', disabled: qi === 0, onclick: function () { moveTask(q, qi, -1); } }, icon('up')));
     controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت پایین‌تر', disabled: qi === q.length - 1, onclick: function () { moveTask(q, qi, 1); } }, icon('down')));
   }
-  if (t.status === 'approved') controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'برگرداندن به صف', onclick: function () { reopenTask(t); } }, icon('undo')));
-  controls.push(delButton('t' + t.id, 'حذف وظیفه', function () { delTask(t); }));
+  const owner = isOwnerMe();
+  if (canDecide(t) && (t.status === 'approved' || (owner && t.status !== 'todo'))) controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'برگرداندن به صف', title: 'برگرداندن به صف', onclick: function () { reopenTask(t); } }, icon('undo')));
+  if (owner && t.status !== 'approved') controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'تأیید (مالک)', title: 'تأیید (مالک)', onclick: function () { ownerApprove(t); } }, icon('check')));
+  if (owner && t.status !== 'rejected') controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'رد (مالک)', title: 'رد (مالک)', onclick: function () { ownerReject(t); } }, icon('x')));
+  controls.push(h('button', { type: 'button', class: 'btn small', onclick: function () { S.open['ed' + t.id] = !S.open['ed' + t.id]; delete S.drafts['te' + t.id]; render(); } }, 'ویرایش'));
+  if (canDelete(t)) controls.push(delButton('t' + t.id, 'حذف وظیفه', function () { delTask(t); }));
+  if (S.open['ed' + t.id]) return h('div', { class: 'trow ' + cls }, h('div', { class: 't' }, h('b', null, 'ویرایش وظیفه'), editForm(t)));
   return h('div', { class: 'trow ' + cls },
     h('span', { class: 'pos' }, inQueue ? fa(qi + 1) : ''),
     h('div', { class: 't' }, h('b', null, t.title), p, duePill(t),
       t.note ? h('small', null, t.note) : null,
       t.status === 'rejected' && t.rejectNote ? h('small', null, 'دلیل رد: ' + t.rejectNote) : null,
+      targetIsManager(t) && t.createdBy && t.createdBy !== t.memberId ? h('small', null, 'ساخته‌شده توسط ' + nameOf(t.createdBy) + ' · تأیید با او') : null,
       taskExtras(t)),
     controls);
 }
@@ -1027,6 +1230,7 @@ function memberCard(m) {
     sp.total ? h('p', { class: 'meta' }, fa(sp.approved.length) + ' از ' + fa(sp.total) + ' تأیید شده') : null,
     cur ? h('p', { class: 'cur' }, h('span', { class: 'lbl' }, 'کار فعلی'), cur.title) : null,
     last ? h('p', { class: 'meta' }, 'آخرین تأیید: «' + last.title + '» · ' + ago(last.approvedAt || Date.now())) : null,
+    m.role === 'manager' && m.id !== S.me.id ? h('p', { class: 'meta' }, 'وظیفه‌ای که برای این مسئول بنویسید را خود شما تأیید می‌کنید.') : null,
     taskForm(m.id),
     h('div', null, h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['m' + m.id] = !open; render(); } }, 'فهرست وظایف و اولویت', icon(open ? 'up' : 'chev'))),
     open ? detail(m, sp) : null);
@@ -1105,8 +1309,9 @@ function teamView() {
     h('section', { class: 'sec' }, h('h2', null, 'اعضا (' + fa(ms.length) + ')'),
       ms.length ? h('div', { class: 'sec' }, ms.map(personRow)) : h('p', { class: 'meta' }, 'هنوز عضوی نیست.')),
     addPersonForm(),
-    pinSection()
-  ];
+    pinSection(),
+    tgSection()
+  ].filter(Boolean);
 }
 
 /* ---------- member ---------- */
@@ -1159,6 +1364,7 @@ function myWork(m, heading) {
 function memberView() {
   const out = myWork(S.me, 'سلام ' + S.me.name);
   out.push(pinSection());
+  { const tg = tgSection(); if (tg) out.push(tg); }
   return out;
 }
 
@@ -1178,6 +1384,7 @@ function build() {
     else { out.push(nav()); out = out.concat(S.tab === 'chat' ? chatView() : memberView()); }
   }
   out.push(viewerEl());
+  { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
   return h('div', { style: 'display:grid;gap:20px' }, out);
 }
 function render() {
@@ -1212,7 +1419,7 @@ function mapTask(x) {
     id: x.id, title: String(x.title || ''), note: String(x.note || ''), memberId: x.member_id, order: Number(x.position) || 0,
     status: normStatus(x.status), submittedAt: ms(x.submitted_at), approvedAt: ms(x.approved_at),
     rejectedAt: ms(x.rejected_at), rejectNote: String(x.reject_note || ''),
-    dueDate: x.due_date ? String(x.due_date).slice(0, 10) : '', rejectCount: Number(x.reject_count) || 0, createdAt: ms(x.created_at) || 0
+    dueDate: x.due_date ? String(x.due_date).slice(0, 10) : '', rejectCount: Number(x.reject_count) || 0, createdAt: ms(x.created_at) || 0, createdBy: x.created_by || ''
   };
 }
 const mapFile = (x) => ({ id: x.id, taskId: x.task_id, uploaderId: x.uploader_id, name: String(x.name || ''), thumb: String(x.thumb || ''), mime: String(x.mime || 'image/jpeg'), size: Number(x.size) || 0, createdAt: ms(x.created_at) || 0 });
@@ -1243,6 +1450,25 @@ function loadComments(tid) {
     S.comments[tid] = r.data.map(mapComment); render();
   }).catch(function () {});
 }
+let commentSeen = null, loadingCm = false;
+function watchComments() {
+  if (!sb || !S.me || loadingCm) return Promise.resolve();
+  loadingCm = true;
+  const uid = S.me.id;
+  return sb.from('task_comments').select('id,task_id,author_id,created_at').order('created_at', { ascending: false }).limit(60).then(function (r) {
+    if (!S.me || S.me.id !== uid || r.error) return;
+    const known = commentSeen;
+    commentSeen = {};
+    r.data.forEach((c) => { commentSeen[c.id] = true; });
+    if (!known) return;
+    const fresh = r.data.filter((c) => !known[c.id] && c.author_id !== uid);
+    if (fresh.length) {
+      const c = fresh[0], t = S.tasks.filter((x) => x.id === c.task_id)[0];
+      alertUser('پیام تازه از ' + nameOf(c.author_id) + (t ? ' زیر وظیفهٔ «' + t.title + '»' : ''), 'cm-' + c.task_id);
+      loadOpenComments();
+    }
+  }).catch(function () {}).then(function () { loadingCm = false; });
+}
 function loadOpenComments() { Object.keys(S.open).forEach(function (k) { if (k.charAt(0) === 'x' && S.open[k]) loadComments(k.slice(1)); }); }
 let loadingChat = false, againChat = false;
 function loadChat() {
@@ -1267,7 +1493,7 @@ function loadChat() {
     if (first) loadSeen();
     else {
       const fresh = S.msgs.filter((m) => !prev[m.id] && m.authorId !== uid && !(S.tab === 'chat' && S.chatOpen === m.convId) && S.cmem.some((x) => x.convId === m.convId && x.userId === uid));
-      if (fresh.length) showToast('پیام تازه از ' + nameOf(fresh[fresh.length - 1].authorId));
+      if (fresh.length) alertUser('پیام تازه از ' + nameOf(fresh[fresh.length - 1].authorId), 'chat-' + fresh[fresh.length - 1].convId);
     }
     render();
   }).catch(function () { if (!S.cLoaded) { S.chatErr = true; render(); } })
@@ -1290,10 +1516,14 @@ function loadTasks() {
       const mgr = isManager(), mine = S.me.id, now = Date.now();
       next.forEach(function (t) {
         const was = prev[t.id];
-        if (!was || was === t.status || (ownTouch[t.id] && now - ownTouch[t.id] < 5000)) return;
-        if (t.memberId === mine && was === 'review' && t.status === 'approved') showToast('«' + t.title + '» تأیید شد');
-        else if (t.memberId === mine && was === 'review' && t.status === 'rejected') showToast('«' + t.title + '» رد شد. دوباره انجامش دهید.');
-        else if (mgr && t.status === 'review' && t.memberId !== mine) showToast(memberName(t.memberId) + ' کار «' + t.title + '» را برای تأیید فرستاد');
+        if (!was) {
+          if (t.memberId === mine && now - (S.lastOwnAdd || 0) > 6000) alertUser('وظیفهٔ تازه برای شما: «' + t.title + '»' + (t.dueDate ? ' (مهلت ' + fmtDay(t.dueDate) + ')' : ''), 'task-' + t.id);
+          return;
+        }
+        if (was === t.status || (ownTouch[t.id] && now - ownTouch[t.id] < 5000)) return;
+        if (t.memberId === mine && was === 'review' && t.status === 'approved') alertUser('«' + t.title + '» تأیید شد', 'task-' + t.id);
+        else if (t.memberId === mine && was === 'review' && t.status === 'rejected') alertUser('«' + t.title + '» رد شد. دوباره انجامش دهید.', 'task-' + t.id);
+        else if (mgr && t.status === 'review' && t.memberId !== mine) alertUser(memberName(t.memberId) + ' کار «' + t.title + '» را برای تأیید فرستاد', 'task-' + t.id);
       });
     }
     S.tasks = next; S.tLoaded = true; S.failed = false; S.slow = false;
@@ -1322,6 +1552,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
+    loadTg();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -1332,26 +1563,26 @@ function unsubscribe() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
-  resetExtra();
-  loadTasks(); loadFiles(); loadChat();
+  resetExtra(); commentSeen = null;
+  loadTasks(); loadFiles(); loadChat(); watchComments();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, function () { loadTasks(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, function () { if (isManager()) loadUsers(); else loadMe(); loadChat(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'task_files' }, function () { loadFiles(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_comments' }, function () { loadOpenComments(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_comments' }, function () { loadOpenComments(); watchComments(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, function () { loadChat(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conv_members' }, function () { loadChat(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, function () { loadChat(); })
     .subscribe(function (status) { S.live = status === 'SUBSCRIBED'; render(); });
-  poll = setInterval(function () { if (!document.hidden) refreshAll(); }, 20000);
+  poll = setInterval(function () { if (!document.hidden || canSys()) refreshAll(); }, 20000);
 }
 function onSession(session) {
   S.authReady = true;
@@ -1364,6 +1595,7 @@ function onSession(session) {
   render();
 }
 function init() {
+  if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(function () {});
   render();
   if (!configured) return;
   setInterval(function () {
