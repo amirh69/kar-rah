@@ -388,6 +388,13 @@ function nameOf(id) {
   const d = S.dir.filter((p) => p.id === id)[0] || S.users.filter((p) => p.id === id)[0];
   return d ? d.name : 'حذف‌شده';
 }
+/* ---- network (rank tree) ---- */
+const childrenOf = (id) => S.users.filter((p) => p.parentId === id && p.id !== id);
+function descendantIds(id, acc) {
+  acc = acc || {}; childrenOf(id).forEach(function (c) { if (!acc[c.id]) { acc[c.id] = true; descendantIds(c.id, acc); } }); return acc;
+}
+/* is the manager 'me' above this person (in my visible branch)? */
+function isAbove(pid) { return !!S.me && pid !== S.me.id && !!descendantIds(S.me.id)[pid]; }
 function isOwnerMe() { return !!S.me && !!S.me.isOwner; }
 function targetIsManager(t) { const p = personById(t.memberId); return !!p && p.role === 'manager'; }
 /* manager's own task made by himself: no approval needed */
@@ -397,14 +404,14 @@ function canDecide(t) {
   if (!isManager()) return false;
   if (isOwnerMe()) return true;
   if (!targetIsManager(t)) return true;
-  if (t.createdBy) return t.createdBy === S.me.id;
-  return t.memberId !== S.me.id || managers().length <= 1;
+  if (t.createdBy) return t.createdBy === S.me.id || isAbove(t.memberId);
+  return t.memberId !== S.me.id ? true : managers().length <= 1;
 }
 /* who may delete */
 function canDelete(t) {
   if (!isManager()) return false;
   if (isOwnerMe() || !targetIsManager(t)) return true;
-  return !t.createdBy || t.createdBy === S.me.id;
+  return !t.createdBy || t.createdBy === S.me.id || isAbove(t.memberId);
 }
 function isManager() { return !!S.me && S.me.role === 'manager'; }
 function everyone() { return isManager() ? S.users : (S.me ? [S.me] : []); }
@@ -489,7 +496,7 @@ function addPerson() {
       if (!r.data || !r.data.user) throw new Error('signup failed');
       if (!r.data.session) { const er = new Error('confirm'); er.confirm = true; throw er; }
       created = true;
-      return sb.from('profiles').insert({ id: r.data.user.id, name: name, role: role, username: uname });
+      return sb.from('profiles').insert({ id: r.data.user.id, name: name, role: role, username: uname, parent_id: (isOwnerMe() && S.drafts.pq && S.users.some(function (u) { return u.id === S.drafts.pq && u.role === 'manager'; })) ? S.drafts.pq : S.me.id });
     })
     .then(function (r) {
       ok(r);
@@ -527,10 +534,19 @@ function setPinFor(p) {
 function toggleRole(p) {
   if (!isManager()) return;
   if (p.id === S.me.id) { showToast('نقش خودتان را نمی‌توانید تغییر دهید.'); return; }
+  if (p.role === 'manager' && childrenOf(p.id).length) { showToast('این مسئول زیرمجموعه دارد. اول آن‌ها را به جای دیگری ببرید.'); return; }
   if (p.role === 'manager' && managers().length <= 1) { showToast('باید دست‌کم یک مسئول بماند.'); return; }
   guard(function () {
     return sb.from('profiles').update({ role: p.role === 'manager' ? 'member' : 'manager' }).eq('id', p.id).select('id').then(noRows)
       .then(function () { return loadUsers(); });
+  });
+}
+function movePerson(p) {
+  if (!isOwnerMe()) return;
+  const to = S.drafts['mv' + p.id]; if (!to || to === p.parentId) return;
+  guard(function () {
+    return sb.rpc('set_parent', { target: p.id, new_parent: to }).then(ok)
+      .then(function () { S.drafts['mv' + p.id] = ''; showToast('جابه‌جا شد.'); return Promise.all([loadUsers(), loadTasks()]); });
   });
 }
 function removePerson(p) {
@@ -990,7 +1006,7 @@ function convRow(c) {
 function convView(c) {
   const mem = participants(c), msgs = msgsOf(c.id);
   const inIt = mem.some((p) => p.id === S.me.id), mgr = isManager();
-  const cands = S.dir.filter((p) => !mem.some((m) => m.id === p.id));
+  const cands = S.dir.filter((p) => !mem.some((m) => m.id === p.id) && (!mgr || S.users.some((u) => u.id === p.id)));
   const out = [h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { S.chatOpen = null; render(); } }, 'بازگشت به گفتگوها'))];
   out.push(h('section', { class: 'card' },
     h('h2', null, convTitle(c)),
@@ -1039,12 +1055,12 @@ function chatView() {
       h('h3', null, 'گفتگوی تازه'),
       h('div', { class: 'field' }, h('label', { for: 'gt' }, 'عنوان (اختیاری)'),
         h('input', { id: 'gt', type: 'text', autocomplete: 'off', value: S.drafts.gt || '', oninput: function (e) { S.drafts.gt = e.target.value; } })),
-      h('div', null, S.dir.map((p) => h('label', { class: 'check' },
+      h('div', null, S.dir.filter((p) => S.users.some((u) => u.id === p.id)).map((p) => h('label', { class: 'check' },
         h('input', { type: 'checkbox', checked: !!gm[p.id], onchange: function (e) { const g = S.drafts.gm || {}; g[p.id] = e.target.checked; S.drafts.gm = g; } }),
         p.name + (p.role === 'manager' ? ' (مسئول)' : '')))),
       h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: S.busy.cg }, 'ساخت گفتگو'))));
   } else {
-    const others = S.dir.filter((p) => p.role === 'member' && p.id !== S.me.id);
+    const others = S.dir.filter((p) => p.role === 'member' && p.id !== S.me.id && p.parentId === S.me.parentId);
     out.push(h('p', { class: 'meta' }, 'گفتگوهای شما را فقط خودتان، طرف مقابل و مسئول‌ها می‌بینند.'));
     out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'شروع گفتگو با'),
       others.length ? h('div', { class: 'chips' }, others.map((p) => h('button', { type: 'button', class: 'btn small', disabled: S.busy.sc, onclick: function () { startChat(p.id); } }, p.name)))
@@ -1277,13 +1293,18 @@ function personRow(p) {
       h('div', { class: 'field' }, h('label', { for: 'np-' + p.id }, 'رمز جدید (دست‌کم ۶ رقم)'),
         h('input', { id: 'np-' + p.id, class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts['np' + p.id] || '', oninput: function (e) { S.drafts['np' + p.id] = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ رمز'))),
+    isOwnerMe() && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'انتقال به زیر'),
+      h('select', { id: 'mv-' + p.id, onchange: function (e) { S.drafts['mv' + p.id] = e.target.value; } },
+        [h('option', { value: '' }, '— انتخاب مسئول —')].concat(managers().filter(function (m) { return m.id !== p.id && m.id !== p.parentId && !descendantIds(p.id)[m.id]; })
+          .map(function (m) { return h('option', { value: m.id, selected: S.drafts['mv' + p.id] === m.id }, m.name); }))),
+      h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { movePerson(p); } }, 'انتقال'))) : null,
     h('div', { class: 'row2' },
       self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
       self || p.isOwner ? null : (S.armed === 'p' + p.id
         ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, p.role === 'member' ? 'تأیید حذف با همهٔ وظایفش' : 'تأیید حذف')
         : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, icon('trash'), 'حذف')))) : null;
   return h('article', { class: 'card' },
-    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : '')), p.isOwner ? pill('idle', 'مالک') : null),
+    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : '')), p.isOwner ? pill('idle', 'مالک') : null, h('small', { class: 'meta' }, p.role === 'manager' ? 'مسئول' : 'عضو')),
       h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['e' + p.id] = !open; render(); } }, 'ویرایش', icon(open ? 'up' : 'chev'))),
     detailEl);
 }
@@ -1294,6 +1315,9 @@ function addPersonForm() {
     h('div', { class: 'seg', role: 'group', 'aria-label': 'نقش' },
       h('button', { type: 'button', 'aria-pressed': String(role === 'member'), onclick: function () { S.drafts.pr = 'member'; render(); } }, 'عضو'),
       h('button', { type: 'button', 'aria-pressed': String(role === 'manager'), onclick: function () { S.drafts.pr = 'manager'; render(); } }, 'مسئول')),
+    isOwnerMe() ? h('div', { class: 'field' }, h('label', { for: 'new-parent' }, 'زیر چه کسی؟'),
+      h('select', { id: 'new-parent', onchange: function (e) { S.drafts.pq = e.target.value; } },
+        managers().map(function (m) { return h('option', { value: m.id, selected: (S.drafts.pq || S.me.id) === m.id }, m.name + (m.id === S.me.id ? ' (خودم)' : '')); }))) : null,
     h('div', { class: 'field' }, h('label', { for: 'new-name' }, 'نام نمایشی'),
       h('input', { id: 'new-name', type: 'text', autocomplete: 'off', value: S.drafts.pn || '', oninput: function (e) { S.drafts.pn = e.target.value; } })),
     h('div', { class: 'field' }, h('label', { for: 'new-user' }, 'نام کاربری (حروف کوچک انگلیسی)'),
@@ -1302,12 +1326,21 @@ function addPersonForm() {
       h('input', { id: 'new-pin', class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts.pp || '', oninput: function (e) { S.drafts.pp = e.target.value; } })),
     h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: S.busy.add }, icon('plus'), S.busy.add ? 'در حال ساخت…' : 'افزودن')));
 }
+function teamTree(p, depth, seen) {
+  seen[p.id] = true;
+  const kids = childrenOf(p.id).filter(function (c) { return !seen[c.id]; }).sort(function (x, y) { return (x.role === y.role ? 0 : x.role === 'manager' ? -1 : 1); });
+  const out = [h('div', { class: 'treenode', style: 'margin-inline-start:' + Math.min(depth, 6) * 14 + 'px' }, personRow(p))];
+  kids.forEach(function (c) { teamTree(c, depth + 1, seen).forEach(function (n) { out.push(n); }); });
+  return out;
+}
 function teamView() {
-  const mg = managers(), ms = members();
+  const seen = {}, me = S.users.filter(function (p) { return p.id === S.me.id; })[0] || S.me;
+  const nodes = teamTree(me, 0, seen);
+  S.users.forEach(function (p) { if (!seen[p.id]) teamTree(p, 1, seen).forEach(function (n) { nodes.push(n); }); });
   return [
-    h('section', { class: 'sec' }, h('h2', null, 'مسئول‌ها (' + fa(mg.length) + ')'), h('div', { class: 'sec' }, mg.map(personRow))),
-    h('section', { class: 'sec' }, h('h2', null, 'اعضا (' + fa(ms.length) + ')'),
-      ms.length ? h('div', { class: 'sec' }, ms.map(personRow)) : h('p', { class: 'meta' }, 'هنوز عضوی نیست.')),
+    h('section', { class: 'sec' }, h('h2', null, 'شبکهٔ شما (' + fa(S.users.length) + ' نفر)'),
+      h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «انتقال به زیر» مشخص می‌کنید. هر مسئول فقط زیرمجموعهٔ خودش را می‌بیند.' : 'شما و زیرمجموعهٔ شما. نفر تازه‌ای که اضافه کنید زیر شما قرار می‌گیرد.'),
+      h('div', { class: 'sec' }, nodes)),
     addPersonForm(),
     pinSection(),
     tgSection()
@@ -1412,7 +1445,7 @@ function render() {
 const ms = (v) => (v ? Date.parse(v) : null);
 function normStatus(x) { return (x === 'review' || x === 'approved' || x === 'rejected') ? x : 'todo'; }
 function mapProfile(x) {
-  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, createdAt: ms(x.created_at) || 0 };
+  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', createdAt: ms(x.created_at) || 0 };
 }
 function mapTask(x) {
   return {
@@ -1427,7 +1460,7 @@ const mapComment = (x) => ({ id: x.id, taskId: x.task_id, authorId: x.author_id,
 const mapConv = (x) => ({ id: x.id, title: String(x.title || ''), createdAt: ms(x.created_at) || 0 });
 const mapCmem = (x) => ({ convId: x.conv_id, userId: x.user_id });
 const mapMsg = (x) => ({ id: x.id, convId: x.conv_id, authorId: x.author_id, body: String(x.body || ''), createdAt: ms(x.created_at) || 0, fileName: x.file_name || '', fileMime: x.file_mime || '', fileSize: Number(x.file_size) || 0 });
-const mapDir = (x) => ({ id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member' });
+const mapDir = (x) => ({ id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', parentId: x.parent_id || '' });
 /* A failed refresh keeps what is on screen and shows a banner. Only a failed first load blocks the page. */
 function loadFailed(firstLoad) {
   S.live = false; S.slow = true;
