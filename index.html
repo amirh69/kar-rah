@@ -395,17 +395,45 @@ function descendantIds(id, acc) {
 }
 /* is the manager 'me' above this person (in my visible branch)? */
 function isAbove(pid) { return !!S.me && pid !== S.me.id && !!descendantIds(S.me.id)[pid]; }
-function isOwnerMe() { return !!S.me && !!S.me.isOwner; }
+function depMs(v) { if (!v) return 0; if (/^-?infinity/i.test(String(v))) return Infinity; const t = Date.parse(v); return isFinite(t) ? t : 0; }
+const hasPower = (p) => !!p && (p.isOwner || (p.role === 'manager' && p.deputyUntil > Date.now()));
+/* owner, or a manager holding delegated owner power */
+function isOwnerMe() { return hasPower(S.me); }
+function powerText(p) {
+  if (!p || p.isOwner || !(p.deputyUntil > Date.now())) return '';
+  if (p.deputyUntil === Infinity) return 'تا وقتی مالک برندارد';
+  return 'تا ' + new Date(p.deputyUntil).toLocaleString('fa-IR', { dateStyle: 'medium', timeStyle: 'short' });
+}
+function setDeputy(p, minutes) {
+  guard(function () {
+    return sb.rpc('set_deputy', { target: p.id, minutes: minutes }).then(ok)
+      .then(function () { showToast(minutes === 0 ? 'اختیار برداشته شد.' : 'اختیار داده شد.'); return loadUsers(); });
+  });
+}
+function grantForm(p) {
+  const k = 'pw' + p.id, d = S.drafts[k] || (S.drafts[k] = { n: '1', u: '60' });
+  return h('div', { class: 'field' }, h('label', null, 'اختیار مالک'),
+    p.deputyUntil > Date.now() ? h('p', { class: 'meta' }, 'الان اختیار مالک دارد، ' + powerText(p) + '.') : h('p', { class: 'meta' }, 'الان اختیار ندارد. با این اختیار همهٔ کارهای کنترلی مالک را می‌تواند انجام دهد (به‌جز حذف یا تنزل خود مالک).'),
+    h('div', { class: 'row2' },
+      h('input', { type: 'number', min: '1', inputmode: 'numeric', 'aria-label': 'مقدار', value: d.n, oninput: function (e) { d.n = e.target.value; } }),
+      h('select', { 'aria-label': 'واحد', onchange: function (e) { d.u = e.target.value; } },
+        [['1', 'دقیقه'], ['60', 'ساعت'], ['1440', 'روز']].map(function (o) { return h('option', { value: o[0], selected: d.u === o[0] }, o[1]); }))),
+    h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn small primary', onclick: function () { const n = Math.floor(Number(d.n)); if (!(n >= 1)) { showToast('یک عدد درست بنویسید.'); return; } setDeputy(p, Math.min(n * Number(d.u), 5256000)); } }, 'اعطا برای این مدت'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { setDeputy(p, -1); } }, 'تا همیشه')),
+    p.deputyUntil > Date.now() ? h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { setDeputy(p, 0); } }, 'برداشتن اختیار')) : null);
+}
 function targetIsManager(t) { const p = personById(t.memberId); return !!p && p.role === 'manager'; }
 /* manager's own task made by himself: no approval needed */
-function selfMade(t) { return !!S.me && targetIsManager(t) && t.memberId === S.me.id && (t.createdBy === S.me.id || (!t.createdBy && managers().length <= 1)); }
+function selfMade(t) { return !!S.me && targetIsManager(t) && t.memberId === S.me.id && (t.createdBy === S.me.id || (!t.createdBy && !!S.me.isOwner)); }
 /* who may approve / reject / reopen */
 function canDecide(t) {
   if (!isManager()) return false;
   if (isOwnerMe()) return true;
   if (!targetIsManager(t)) return true;
   if (t.createdBy) return t.createdBy === S.me.id || isAbove(t.memberId);
-  return t.memberId !== S.me.id ? true : managers().length <= 1;
+  /* old tasks without a recorded creator: only someone above decides */
+  return isAbove(t.memberId);
 }
 /* who may delete */
 function canDelete(t) {
@@ -1298,13 +1326,14 @@ function personRow(p) {
         [h('option', { value: '' }, '— انتخاب کنید (مسئول یا مالک) —')].concat(managers().filter(function (m) { return m.id !== p.id && m.id !== p.parentId && !descendantIds(p.id)[m.id]; })
           .map(function (m) { return h('option', { value: m.id, selected: S.drafts['mv' + p.id] === m.id }, m.name + (m.isOwner ? ' (مالک)' : '')); })),
       h('p', { class: 'meta' }, 'الان زیر نظر: ' + (p.parentId ? nameOf(p.parentId) : '—') + '. با انتخاب یک نفر، همان لحظه جابه‌جا می‌شود.'))) : null,
+    isOwnerMe() && p.role === 'manager' && !p.isOwner && !self ? grantForm(p) : null,
     h('div', { class: 'row2' },
       self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
       self || p.isOwner ? null : (S.armed === 'p' + p.id
         ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, p.role === 'member' ? 'تأیید حذف با همهٔ وظایفش' : 'تأیید حذف')
         : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('p' + p.id, function () { removePerson(p); }); } }, icon('trash'), 'حذف')))) : null;
   return h('article', { class: 'card' },
-    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : '')), p.isOwner ? pill('idle', 'مالک') : null, h('small', { class: 'meta' }, p.role === 'manager' ? 'مسئول' : 'عضو')),
+    h('div', { class: 'mhead' }, avatar(p.name), h('div', { class: 'mname' }, h('h3', null, p.name + (self ? ' (شما)' : '')), p.isOwner ? pill('idle', 'مالک') : null, hasPower(p) && !p.isOwner ? pill('idle', 'اختیار مالک') : null, h('small', { class: 'meta' }, p.role === 'manager' ? 'مسئول' : 'عضو')),
       h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['e' + p.id] = !open; render(); } }, 'ویرایش', icon(open ? 'up' : 'chev'))),
     detailEl);
 }
@@ -1339,6 +1368,7 @@ function teamView() {
   S.users.forEach(function (p) { if (!seen[p.id]) teamTree(p, 1, seen).forEach(function (n) { nodes.push(n); }); });
   return [
     h('section', { class: 'sec' }, h('h2', null, 'شبکهٔ شما (' + fa(S.users.length) + ' نفر)'),
+      S.me && !S.me.isOwner && isOwnerMe() ? h('p', { class: 'meta' }, 'شما اختیار مالک دارید، ' + powerText(S.me) + '.') : null,
       h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «انتقال به زیر نظر» مشخص می‌کنید؛ هر مسئول یا عضو را می‌شود زیر نظر مسئول دیگر یا خود شما برد. هر مسئول فقط افراد زیر نظر خودش را می‌بیند.' : 'شما و افراد زیر نظر شما. نفر تازه‌ای که اضافه کنید زیر نظر شما قرار می‌گیرد.'),
       h('div', { class: 'sec' }, nodes)),
     addPersonForm(),
@@ -1445,7 +1475,7 @@ function render() {
 const ms = (v) => (v ? Date.parse(v) : null);
 function normStatus(x) { return (x === 'review' || x === 'approved' || x === 'rejected') ? x : 'todo'; }
 function mapProfile(x) {
-  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', createdAt: ms(x.created_at) || 0 };
+  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', deputyUntil: depMs(x.deputy_until), createdAt: ms(x.created_at) || 0 };
 }
 function mapTask(x) {
   return {
@@ -1570,7 +1600,9 @@ function loadUsers() {
   return sb.from('profiles').select('*').order('created_at', { ascending: true }).then(function (r) {
     if (!S.me || S.me.id !== uid) return;
     if (r.error) { S.failMsg = String(r.error.message || ''); loadFailed(!S.uLoaded); return; }
-    S.users = r.data.map(mapProfile); S.uLoaded = true; S.failed = false; S.slow = false;
+    S.users = r.data.map(mapProfile); S.uLoaded = true;
+    const mine = S.users.filter(function (x) { return x.id === uid; })[0];
+    if (mine && S.me) S.me = Object.assign({}, S.me, { deputyUntil: mine.deputyUntil, parentId: mine.parentId }); S.failed = false; S.slow = false;
     render();
   }).catch(function () { loadFailed(!S.uLoaded); });
 }
