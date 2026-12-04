@@ -534,7 +534,7 @@ function setPinFor(p) {
 function toggleRole(p) {
   if (!isManager()) return;
   if (p.id === S.me.id) { showToast('نقش خودتان را نمی‌توانید تغییر دهید.'); return; }
-  if (p.role === 'manager' && childrenOf(p.id).length) { showToast('این مسئول زیرمجموعه دارد. اول آن‌ها را به جای دیگری ببرید.'); return; }
+  if (p.role === 'manager' && childrenOf(p.id).length) { showToast('این مسئول افرادی زیر نظر خود دارد. اول آن‌ها را به جای دیگری ببرید.'); return; }
   if (p.role === 'manager' && managers().length <= 1) { showToast('باید دست‌کم یک مسئول بماند.'); return; }
   guard(function () {
     return sb.from('profiles').update({ role: p.role === 'manager' ? 'member' : 'manager' }).eq('id', p.id).select('id').then(noRows)
@@ -1293,11 +1293,11 @@ function personRow(p) {
       h('div', { class: 'field' }, h('label', { for: 'np-' + p.id }, 'رمز جدید (دست‌کم ۶ رقم)'),
         h('input', { id: 'np-' + p.id, class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts['np' + p.id] || '', oninput: function (e) { S.drafts['np' + p.id] = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ رمز'))),
-    isOwnerMe() && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'انتقال به زیر'),
-      h('select', { id: 'mv-' + p.id, onchange: function (e) { S.drafts['mv' + p.id] = e.target.value; } },
-        [h('option', { value: '' }, '— انتخاب مسئول —')].concat(managers().filter(function (m) { return m.id !== p.id && m.id !== p.parentId && !descendantIds(p.id)[m.id]; })
-          .map(function (m) { return h('option', { value: m.id, selected: S.drafts['mv' + p.id] === m.id }, m.name); }))),
-      h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { movePerson(p); } }, 'انتقال'))) : null,
+    isOwnerMe() && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'انتقال به زیر نظر'),
+      h('select', { id: 'mv-' + p.id, onchange: function (e) { S.drafts['mv' + p.id] = e.target.value; movePerson(p); } },
+        [h('option', { value: '' }, '— انتخاب کنید (مسئول یا مالک) —')].concat(managers().filter(function (m) { return m.id !== p.id && m.id !== p.parentId && !descendantIds(p.id)[m.id]; })
+          .map(function (m) { return h('option', { value: m.id, selected: S.drafts['mv' + p.id] === m.id }, m.name + (m.isOwner ? ' (مالک)' : '')); })),
+      h('p', { class: 'meta' }, 'الان زیر نظر: ' + (p.parentId ? nameOf(p.parentId) : '—') + '. با انتخاب یک نفر، همان لحظه جابه‌جا می‌شود.'))) : null,
     h('div', { class: 'row2' },
       self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
       self || p.isOwner ? null : (S.armed === 'p' + p.id
@@ -1315,7 +1315,7 @@ function addPersonForm() {
     h('div', { class: 'seg', role: 'group', 'aria-label': 'نقش' },
       h('button', { type: 'button', 'aria-pressed': String(role === 'member'), onclick: function () { S.drafts.pr = 'member'; render(); } }, 'عضو'),
       h('button', { type: 'button', 'aria-pressed': String(role === 'manager'), onclick: function () { S.drafts.pr = 'manager'; render(); } }, 'مسئول')),
-    isOwnerMe() ? h('div', { class: 'field' }, h('label', { for: 'new-parent' }, 'زیر چه کسی؟'),
+    isOwnerMe() ? h('div', { class: 'field' }, h('label', { for: 'new-parent' }, 'زیر نظر چه کسی؟'),
       h('select', { id: 'new-parent', onchange: function (e) { S.drafts.pq = e.target.value; } },
         managers().map(function (m) { return h('option', { value: m.id, selected: (S.drafts.pq || S.me.id) === m.id }, m.name + (m.id === S.me.id ? ' (خودم)' : '')); }))) : null,
     h('div', { class: 'field' }, h('label', { for: 'new-name' }, 'نام نمایشی'),
@@ -1339,7 +1339,7 @@ function teamView() {
   S.users.forEach(function (p) { if (!seen[p.id]) teamTree(p, 1, seen).forEach(function (n) { nodes.push(n); }); });
   return [
     h('section', { class: 'sec' }, h('h2', null, 'شبکهٔ شما (' + fa(S.users.length) + ' نفر)'),
-      h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «انتقال به زیر» مشخص می‌کنید. هر مسئول فقط زیرمجموعهٔ خودش را می‌بیند.' : 'شما و زیرمجموعهٔ شما. نفر تازه‌ای که اضافه کنید زیر شما قرار می‌گیرد.'),
+      h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «انتقال به زیر نظر» مشخص می‌کنید؛ هر مسئول یا عضو را می‌شود زیر نظر مسئول دیگر یا خود شما برد. هر مسئول فقط افراد زیر نظر خودش را می‌بیند.' : 'شما و افراد زیر نظر شما. نفر تازه‌ای که اضافه کنید زیر نظر شما قرار می‌گیرد.'),
       h('div', { class: 'sec' }, nodes)),
     addPersonForm(),
     pinSection(),
