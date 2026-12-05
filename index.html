@@ -151,6 +151,13 @@ button, input { font: inherit; color: inherit; }
 .pt { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); box-sizing: border-box; }
 .pt.pin { right: -6px; }
 .pt.pout { left: -6px; }
+.pt { touch-action: none; }
+.wiring .pt { cursor: crosshair; background: var(--accent-soft); border-color: var(--accent); }
+.wiring .pt::after { content: ''; position: absolute; inset: -11px; }
+.nd.drop { box-shadow: 0 0 0 3px var(--accent); }
+.wdel { position: absolute; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--danger); color: var(--danger-ink); font-size: 18px; line-height: 1; cursor: pointer; z-index: 4; padding: 0; }
+.ghwrap.view .nd { cursor: default; }
+.ghwrap.view .ndh { cursor: default; }
 .linkbtn { background: none; border: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
 .tabs .seg { display: flex; flex-wrap: wrap; }
 .tabs .seg button { padding: 0 12px; }
@@ -228,7 +235,7 @@ const S = {
   users: [], uLoaded: false, tasks: [], tLoaded: false,
   live: false, slow: false, failed: false, err: '', tab: 'tasks', busyLogin: false,
   open: {}, drafts: {}, armed: null, busy: {},
-  files: [], comments: {}, dir: [], convs: [], cmem: [], msgs: [], cLoaded: false, chatErr: false, chatOpen: null, viewer: null, seen: {}, seenInit: false, boards: [], bLoaded: false, npos: {}
+  files: [], comments: {}, dir: [], convs: [], cmem: [], msgs: [], cLoaded: false, chatErr: false, chatOpen: null, viewer: null, seen: {}, seenInit: false, boards: [], bLoaded: false, npos: {}, dgSel: ''
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
@@ -763,8 +770,8 @@ function reviewable(t) {
 }
 function nav() {
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal();
-  const tabs = mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['chart', 'ساختار سازمانی']]);
+  const tabs = mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها']] : [], [['chat', 'گفتگو'], ['chart', 'ساختار سازمانی']]);
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -1392,10 +1399,10 @@ function personRow(p) {
         h('input', { id: 'np-' + p.id, class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts['np' + p.id] || '', oninput: function (e) { S.drafts['np' + p.id] = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ رمز'))),
     canTitle(p) ? titleForm(p) : null,
-    isOwnerMe() && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'انتقال به زیر نظر'),
+    isOwnerMe() && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'مسئول بالاتر (برای تغییر، مسئول دیگری را انتخاب کنید)'),
       h('select', { id: 'mv-' + p.id, onchange: function (e) { S.drafts['mv' + p.id] = e.target.value; movePerson(p); } },
-        [h('option', { value: '' }, '— انتخاب کنید (مسئول یا مالک) —')].concat(managers().filter(function (m) { return m.id !== p.id && m.id !== p.parentId; })
-          .map(function (m) { return h('option', { value: m.id, selected: S.drafts['mv' + p.id] === m.id }, m.name + (m.isOwner ? ' (مالک)' : '') + (descendantIds(p.id)[m.id] ? ' — الان زیر نظر او‌ست؛ جایشان عوض می‌شود' : '')); })),
+        (p.parentId ? [] : [h('option', { value: '' }, '— بدون مسئول بالاتر؛ یکی را انتخاب کنید —')]).concat(managers().filter(function (m) { return m.id !== p.id; })
+          .map(function (m) { return h('option', { value: m.id, selected: m.id === p.parentId }, m.name + (m.isOwner ? ' (مالک)' : '') + (m.id === p.parentId ? ' ← فعلی' : '') + (descendantIds(p.id)[m.id] ? ' — الان زیر نظر او‌ست؛ جایشان عوض می‌شود' : '')); })),
       h('p', { class: 'meta' }, 'الان زیر نظر: ' + (p.parentId ? nameOf(p.parentId) : '—') + '. با انتخاب یک نفر، همان لحظه جابه‌جا می‌شود.'))) : null,
     isOwnerMe() && p.role === 'manager' && !p.isOwner && !self ? grantForm(p) : null,
     h('div', { class: 'row2' },
@@ -1440,7 +1447,7 @@ function teamView() {
   return [
     h('section', { class: 'sec' }, h('h2', null, 'شبکهٔ شما (' + fa(S.users.length) + ' نفر)'),
       S.me && !S.me.isOwner && isOwnerMe() ? h('p', { class: 'meta' }, 'شما اختیار مالک دارید، ' + powerText(S.me) + '.') : null,
-      h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «انتقال به زیر نظر» مشخص می‌کنید؛ هر مسئول یا عضو را می‌شود زیر نظر مسئول دیگر یا خود شما برد. هر مسئول فقط افراد زیر نظر خودش را می‌بیند.' : 'شما و افراد زیر نظر شما. نفر تازه‌ای که اضافه کنید زیر نظر شما قرار می‌گیرد.'),
+      h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «مسئول بالاتر» مشخص می‌کنید؛ هر مسئول یا عضو را می‌شود زیر نظر مسئول دیگر یا خود شما برد. هر مسئول فقط افراد زیر نظر خودش را می‌بیند.' : 'شما و افراد زیر نظر شما. نفر تازه‌ای که اضافه کنید زیر نظر شما قرار می‌گیرد.'),
       h('div', { class: 'sec' }, nodes)),
     titleReqSection(),
     addPersonForm(),
@@ -1560,13 +1567,14 @@ function saveDeps(b, t) {
 }
 
 /* Grasshopper-style node canvas: nodes with input/output ports, bezier wires, draggable nodes. Flow runs right → left. */
-function nodeCanvas(key, nodes, edges) {
+function nodeCanvas(key, nodes, edges, opts) {
+  opts = opts || {};
   const BW = 158, BH = 68, GX = 76, RH = BH + 16, PAD = 14;
   let maxL = 0, maxR = 0; nodes.forEach(function (n) { maxL = Math.max(maxL, n.level); maxR = Math.max(maxR, n.row); });
   const W = (maxL + 1) * (BW + GX) - GX + PAD * 2, H = Math.round(maxR * RH) + BH + PAD * 2;
   const pos = {};
   nodes.forEach(function (n) {
-    const sv = S.npos[key + n.id];
+    const sv = opts.viewOnly ? null : S.npos[key + n.id];
     pos[n.id] = sv ? { x: Math.min(Math.max(0, sv.x), W - BW), y: Math.min(Math.max(0, sv.y), H - BH) } : { x: W - PAD - BW - n.level * (BW + GX), y: PAD + Math.round(n.row * RH) };
   });
   const NS = 'http://www.w3.org/2000/svg';
@@ -1578,19 +1586,27 @@ function nodeCanvas(key, nodes, edges) {
     el.style.stroke = e.crit ? 'var(--rej-line)' : e.done ? 'var(--done)' : 'var(--muted)';
     el.setAttribute('stroke-width', e.crit ? '3' : '2'); el.setAttribute('stroke-linecap', 'round');
     if (!e.crit && !e.done) el.setAttribute('stroke-opacity', '.8');
-    svg.appendChild(el); wires.push({ a: e.a, b: e.b, el: el });
+    svg.appendChild(el);
+    const hit = document.createElementNS(NS, 'path'); hit.setAttribute('fill', 'none'); hit.setAttribute('stroke', 'transparent'); hit.setAttribute('stroke-width', '16');
+    if (opts.allowDisconnect) { hit.style.pointerEvents = 'stroke'; hit.style.cursor = 'pointer'; }
+    svg.appendChild(hit);
+    wires.push({ a: e.a, b: e.b, el: el, hit: hit });
   });
   function draw(w) {
     const a = pos[w.a], b = pos[w.b], xa = a.x, ya = a.y + BH / 2, xb = b.x + BW, yb = b.y + BH / 2, d = Math.max(46, Math.abs(xa - xb) / 2);
-    w.el.setAttribute('d', 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (xb + d) + ' ' + yb + ' ' + xb + ' ' + yb);
+    const dd = 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (xb + d) + ' ' + yb + ' ' + xb + ' ' + yb;
+    w.el.setAttribute('d', dd); if (w.hit) w.hit.setAttribute('d', dd);
+    if (sel === w && delBtn) { delBtn.style.left = ((xa + xb) / 2 - 12) + 'px'; delBtn.style.top = ((ya + yb) / 2 - 12) + 'px'; }
   }
+  let sel = null, delBtn = null;
   wires.forEach(draw);
   const els = nodes.map(function (n) {
     const head = h('b', { class: 'ndh' }, n.head);
-    const el = h('div', { class: 'nd ' + (n.cls || ''), style: 'left:' + pos[n.id].x + 'px;top:' + pos[n.id].y + 'px;height:' + BH + 'px', title: n.title },
+    const el = h('div', { class: 'nd ' + (n.cls || ''), 'data-id': n.id, style: 'left:' + pos[n.id].x + 'px;top:' + pos[n.id].y + 'px;height:' + BH + 'px', title: n.title },
       h('i', { class: 'pt pin' }), h('i', { class: 'pt pout' }), head,
       h('span', null, n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title), n.sub ? h('small', null, n.sub) : null);
     let drag = null;
+    if (opts.viewOnly) return el;
     head.addEventListener('pointerdown', function (ev) { drag = { dx: ev.clientX - pos[n.id].x, dy: ev.clientY - pos[n.id].y }; try { head.setPointerCapture(ev.pointerId); } catch (e) {} el.classList.add('drag'); ev.preventDefault(); });
     head.addEventListener('pointermove', function (ev) {
       if (!drag) return;
@@ -1602,13 +1618,59 @@ function nodeCanvas(key, nodes, edges) {
     head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
     return el;
   });
-  const cv = h('div', { class: 'gh', style: 'width:' + W + 'px;height:' + H + 'px' }, els);
+  const cv = h('div', { class: 'gh' + (opts.onConnect ? ' wiring' : ''), style: 'width:' + W + 'px;height:' + H + 'px' }, els);
   cv.insertBefore(svg, cv.firstChild);
+  if (opts.allowDisconnect) {
+    delBtn = h('button', { type: 'button', class: 'wdel', title: 'قطع اتصال', hidden: true, onclick: function () {
+      const w = sel; if (!w) return; sel = null; delBtn.hidden = true; opts.onDisconnect(w.a, w.b); } }, '×');
+    cv.appendChild(delBtn);
+    wires.forEach(function (w) { w.hit.addEventListener('click', function (ev) { ev.stopPropagation(); sel = w; delBtn.hidden = false; draw(w); }); });
+    cv.addEventListener('click', function () { sel = null; delBtn.hidden = true; });
+  }
+  if (opts.onConnect) {
+    const rect = function () { return cv.getBoundingClientRect(); };
+    const prev = document.createElementNS(NS, 'path'); prev.setAttribute('fill', 'none'); prev.setAttribute('stroke-width', '3'); prev.setAttribute('stroke-dasharray', '6 5'); prev.style.stroke = 'var(--accent)'; prev.setAttribute('display', 'none'); svg.appendChild(prev);
+    const nodeAt = function (x, y) { const e = document.elementFromPoint(x, y); const nd = e && e.closest ? e.closest('.nd') : null; return nd && cv.contains(nd) ? nd.getAttribute('data-id') : null; };
+    function startWire(ev, mode, nid) {
+      ev.preventDefault(); ev.stopPropagation();
+      let fixed, old = null, hideWire = null;
+      if (mode === 'out') fixed = nid;
+      else { const inc = wires.filter(function (w) { return w.b === nid; }); if (inc.length !== 1) { if (inc.length > 1) showToast('برای جابه‌جا کردنِ یکی از چند سیم، اول آن را با ✕ قطع کنید و دوباره از خروجی بکشید.'); return; } old = inc[0].a; hideWire = inc[0]; }
+      const from = mode === 'out' ? nid : old;
+      if (hideWire) { hideWire.el.setAttribute('display', 'none'); }
+      prev.removeAttribute('display');
+      let tgt = null;
+      const move = function (e) {
+        const r = rect(), px = e.clientX - r.left, py = e.clientY - r.top;
+        const f = pos[from], xa = f.x, ya = f.y + BH / 2, d = Math.max(46, Math.abs(xa - px) / 2);
+        prev.setAttribute('d', mode === 'out' ? 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (px + d) + ' ' + py + ' ' + px + ' ' + py
+          : 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (px + d) + ' ' + py + ' ' + px + ' ' + py);
+        const t = nodeAt(e.clientX, e.clientY);
+        if (t !== tgt) { els.forEach(function (x) { x.classList.toggle('drop', x.getAttribute('data-id') === t && t !== from && t !== nid); }); tgt = t; }
+      };
+      const up = function (e) {
+        document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        prev.setAttribute('display', 'none'); els.forEach(function (x) { x.classList.remove('drop'); }); if (hideWire) hideWire.el.removeAttribute('display');
+        const t = nodeAt(e.clientX, e.clientY);
+        if (mode === 'out') { if (t && t !== nid) opts.onConnect(nid, t, null); }
+        else if (t && t !== nid && t !== old) opts.onConnect(t, nid, old);
+        else if (!t && opts.allowDisconnect) opts.onDisconnect(old, nid);
+      };
+      document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+      move(ev);
+    }
+    els.forEach(function (el) {
+      const id = el.getAttribute('data-id');
+      el.querySelector('.pout').addEventListener('pointerdown', function (ev) { startWire(ev, 'out', id); });
+      el.querySelector('.pin').addEventListener('pointerdown', function (ev) { startWire(ev, 'in', id); });
+    });
+  }
+  if (opts.viewOnly) return h('div', null, h('div', { class: 'ghwrap view' }, cv));
   const moved = Object.keys(S.npos).some(function (k) { return k.indexOf(key) === 0; });
   return h('div', null, h('div', { class: 'ghwrap' }, cv),
-    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید. ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
+    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید.' + (opts.hint ? ' ' + opts.hint : '') + ' ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
 }
-function flowChart(b, an) {
+function flowChart(b, an, viewOnly) {
   const lvl = {}, busy = {}, row = {};
   const need = function (id) { return b.deps.filter(function (d) { return d.taskId === id; }).map(function (d) { return d.needsId; }); };
   function L(id) { if (lvl[id] != null) return lvl[id]; if (busy[id]) return 0; busy[id] = true; let m = -1; need(id).forEach(function (n) { m = Math.max(m, L(n)); }); busy[id] = false; return (lvl[id] = m + 1); }
@@ -1629,7 +1691,27 @@ function flowChart(b, an) {
       sub: nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '') + (t.projs.length > 1 ? ' · مشترک' : '') };
   });
   const edges = b.deps.map(function (d) { const a = an.info[d.needsId], c = an.info[d.taskId]; return { a: d.needsId, b: d.taskId, crit: !!(a && c && a.critical && c.critical), done: !!(a && a.done) }; });
-  return nodeCanvas('p' + b.id + ':', nodes, edges);
+  const canEdit = function (id) { return isManager() && S.tasks.some(function (x) { return x.id === id; }); };
+  const needsOf = function (id) { return b.deps.filter(function (d) { return d.taskId === id; }).map(function (d) { return d.needsId; }); };
+  const dependsOn = function (x, target, seen) { if (x === target) return true; if (seen[x]) return false; seen[x] = true; return needsOf(x).some(function (n) { return dependsOn(n, target, seen); }); };
+  const save = function (target, needs, msg) {
+    guard(function () { return sb.rpc('set_task_deps', { tid: target, needs: needs }).then(ok).then(function () { showToast(msg); return Promise.all([loadBoards(), loadTasks()]); }); });
+  };
+  const opts = viewOnly ? { viewOnly: true } : !isManager() ? {} : {
+    allowDisconnect: true,
+    hint: 'برای اتصال: از دایرهٔ سمت چپ یک کادر بکشید و روی کادر بعدی رها کنید. برای قطع یا جابه‌جایی: روی سیم بزنید و ✕ را بزنید، یا سر سیم را از دایرهٔ راستِ کادر بگیرید و روی کادر دیگری رها کنید.',
+    onConnect: function (a, c, old) {
+      if (!canEdit(c)) { showToast('این کار زیر نظر شما نیست؛ نمی‌توانید پیش‌نیازش را عوض کنید.'); return; }
+      if (dependsOn(a, c, {})) { showToast('این اتصال دور می‌سازد (کار اول خودش منتظر این کار است).'); return; }
+      const cur = needsOf(c); if (cur.indexOf(a) >= 0) return;
+      save(c, cur.filter(function (x) { return x !== old; }).concat([a]), 'اتصال ذخیره شد.');
+    },
+    onDisconnect: function (a, c) {
+      if (!canEdit(c)) { showToast('این کار زیر نظر شما نیست؛ نمی‌توانید پیش‌نیازش را عوض کنید.'); return; }
+      save(c, needsOf(c).filter(function (x) { return x !== a; }), 'اتصال قطع شد.');
+    }
+  };
+  return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 function boardCard(b) {
   const an = analyze(b), open = S.open['pj' + b.id] !== false && (S.open['pj' + b.id] || S.boards.length === 1);
@@ -1744,6 +1826,27 @@ function projectsView() {
   return out;
 }
 
+
+/* ---------- project diagrams (view only) ---------- */
+function diagramView() {
+  const out = [h('section', { class: 'sec' }, h('h2', null, 'نمودار پروژه‌ها'),
+    h('p', { class: 'meta' }, 'فقط نمایش است و چیزی در آن تغییر نمی‌کند. برای ویرایش اتصال‌ها و کارها به تب «پروژه‌ها» بروید. روی گوشی با کشیدن انگشت نمودار را جابه‌جا کنید.'))];
+  if (!S.bLoaded) { out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…')); return out; }
+  if (!S.boards.length) { out.push(h('div', { class: 'empty' }, h('p', null, 'هنوز پروژه‌ای نیست.'))); return out; }
+  if (S.boards.length > 1) out.push(h('div', { class: 'field' }, h('label', { for: 'dg-sel' }, 'کدام پروژه؟'),
+    h('select', { id: 'dg-sel', onchange: function (e) { S.dgSel = e.target.value; render(); } },
+      [h('option', { value: '' }, 'همهٔ پروژه‌ها')].concat(S.boards.map(function (b) { return h('option', { value: b.id, selected: S.dgSel === b.id }, b.name); })))));
+  S.boards.filter(function (b) { return !S.dgSel || S.dgSel === b.id; }).forEach(function (b) {
+    const an = analyze(b), finished = an.total > 0 && an.doneCount === an.total;
+    out.push(h('article', { class: 'card' },
+      h('h3', null, b.name),
+      h('p', { class: 'meta' }, an.total ? fa(an.doneCount) + ' از ' + fa(an.total) + ' کار تأیید شده' + (finished ? ' · پروژه تمام شد' : an.days ? ' · حدود ' + fa(an.days) + ' روز تا پایان' : '') : 'هنوز کاری ندارد'),
+      an.now.length ? h('div', { class: 'alert' }, an.now.map(function (t) { return h('p', null, '⚠ الان جلوی پروژه را گرفته: «' + t.title + '» (' + nameOf(t.memberId) + ')'); })) : null,
+      an.total ? flowChart(b, an, true) : null));
+  });
+  return out;
+}
+
 /* ---------- org chart ---------- */
 function orgPeople() {
   const src = S.dir.length ? S.dir : S.users;
@@ -1770,7 +1873,16 @@ function chartView() {
   ppl.forEach(function (p) { if (!seen[p.id]) walk(p, 0, null); });
   return [h('section', { class: 'sec' }, h('h2', null, 'ساختار سازمانی'),
     h('p', { class: 'meta' }, 'مالک سمت راست است و زیرمجموعه‌ها به سمت چپ باز می‌شوند؛ هر سیم یعنی «زیر نظر». کادرها را می‌توانید بکشید و جابه‌جا کنید.'),
-    ppl.length ? nodeCanvas('org:', nodes, edges) : h('p', { class: 'meta' }, 'در حال بارگذاری…'))];
+    ppl.length ? nodeCanvas('org:', nodes, edges, !isOwnerMe() ? {} : {
+      hint: 'مالک می‌تواند سرِ سیم هر نفر را از دایرهٔ راستِ کادرش بگیرد و روی مسئولِ دیگری رها کند، یا از دایرهٔ چپِ مسئول بکشد و روی فرد رها کند تا زیر نظر او برود.',
+      onConnect: function (a, c) {
+        const p = S.users.filter(function (x) { return x.id === c; })[0], q = by[a];
+        if (!p) { showToast('این فرد را نمی‌توانید جابه‌جا کنید.'); return; }
+        if (!q || q.role !== 'manager') { showToast('فقط زیر نظر یک مسئول می‌شود رفت.'); return; }
+        if (p.isOwner) { showToast('مالک زیر نظر کسی نمی‌رود.'); return; }
+        if (p.parentId === a) return;
+        S.drafts['mv' + p.id] = a; movePerson(p); setTimeout(loadChat, 900);
+      } }) : h('p', { class: 'meta' }, 'در حال بارگذاری…'))];
 }
 
 /* ---------- member ---------- */
@@ -1837,10 +1949,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'projects' ? projectsView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
