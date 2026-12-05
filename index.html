@@ -1607,14 +1607,33 @@ function nodeCanvas(key, nodes, edges, opts) {
       h('span', null, n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title), n.sub ? h('small', null, n.sub) : null);
     let drag = null;
     if (opts.viewOnly) return el;
-    head.addEventListener('pointerdown', function (ev) { drag = { dx: ev.clientX - pos[n.id].x, dy: ev.clientY - pos[n.id].y }; try { head.setPointerCapture(ev.pointerId); } catch (e) {} el.classList.add('drag'); ev.preventDefault(); });
+    const overOf = function () {
+      const cx = pos[n.id].x + BW / 2, cy = pos[n.id].y + BH / 2;
+      for (let i = 0; i < nodes.length; i++) { const o = nodes[i]; if (o.id === n.id) continue; const q = pos[o.id]; if (cx >= q.x && cx <= q.x + BW && cy >= q.y && cy <= q.y + BH) return o.id; }
+      return null;
+    };
+    head.addEventListener('pointerdown', function (ev) { drag = { dx: ev.clientX - pos[n.id].x, dy: ev.clientY - pos[n.id].y, sx: pos[n.id].x, sy: pos[n.id].y, over: null }; try { head.setPointerCapture(ev.pointerId); } catch (e) {} el.classList.add('drag'); ev.preventDefault(); });
     head.addEventListener('pointermove', function (ev) {
       if (!drag) return;
       const x = Math.min(Math.max(0, ev.clientX - drag.dx), W - BW), y = Math.min(Math.max(0, ev.clientY - drag.dy), H - BH);
       pos[n.id] = { x: x, y: y }; el.style.left = x + 'px'; el.style.top = y + 'px';
       wires.forEach(function (w) { if (w.a === n.id || w.b === n.id) draw(w); });
+      if (opts.onConnect) { const o = overOf(); if (o !== drag.over) { drag.over = o; els.forEach(function (x) { x.classList.toggle('drop', x.getAttribute('data-id') === o); }); } }
     });
-    const end = function () { if (!drag) return; drag = null; el.classList.remove('drag'); S.npos[key + n.id] = { x: pos[n.id].x, y: pos[n.id].y }; };
+    const end = function () {
+      if (!drag) return;
+      const o = opts.onConnect ? overOf() : null, d0 = drag; drag = null; el.classList.remove('drag');
+      els.forEach(function (x) { x.classList.remove('drop'); });
+      if (o) {
+        /* dropped on another box: right of its centre → joins its right side; left of it, or on it (default) → joins its left side */
+        const right = pos[n.id].x + BW / 2 > pos[o].x + BW / 2 + 10;
+        pos[n.id] = { x: d0.sx, y: d0.sy }; el.style.left = d0.sx + 'px'; el.style.top = d0.sy + 'px'; delete S.npos[key + n.id];
+        wires.forEach(function (w) { if (w.a === n.id || w.b === n.id) draw(w); });
+        if (right) opts.onConnect(n.id, o, null); else opts.onConnect(o, n.id, null);
+        return;
+      }
+      S.npos[key + n.id] = { x: pos[n.id].x, y: pos[n.id].y };
+    };
     head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
     return el;
   });
@@ -1668,7 +1687,7 @@ function nodeCanvas(key, nodes, edges, opts) {
   if (opts.viewOnly) return h('div', null, h('div', { class: 'ghwrap view' }, cv));
   const moved = Object.keys(S.npos).some(function (k) { return k.indexOf(key) === 0; });
   return h('div', null, h('div', { class: 'ghwrap' }, cv),
-    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید.' + (opts.hint ? ' ' + opts.hint : '') + ' ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
+    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید.' + (opts.onConnect ? ' اگر کادری را روی کادر دیگر رها کنید، اگر سمت راستِ آن رها شود به سمت راستش وصل می‌شود، و اگر سمت چپِ آن یا روی خودش رها شود به سمت چپش.' : '') + (opts.hint ? ' ' + opts.hint : '') + ' ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
 }
 function flowChart(b, an, viewOnly) {
   const lvl = {}, busy = {}, row = {};
