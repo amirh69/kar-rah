@@ -133,33 +133,25 @@ button, input { font: inherit; color: inherit; }
 
 .alert { border: 1px solid var(--rej-line); background: var(--rej-bg); color: var(--rej-fg); border-radius: 12px; padding: 10px 14px; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .alert p { margin: 0; }
-.orgwrap { overflow-x: auto; padding: 8px 4px 16px; direction: rtl; }
-.org, .org ul { list-style: none; margin: 0; padding: 0; }
-.org { width: max-content; min-width: 100%; }
-.org li { position: relative; display: flex; align-items: center; padding: 6px 0; }
-.org ul { position: relative; margin-right: 26px; display: flex; flex-direction: column; }
-.org ul::before { content: ''; position: absolute; right: -26px; top: 50%; width: 26px; border-top: 2px solid var(--muted); }
-.org ul > li { padding-right: 26px; }
-.org ul > li::before { content: ''; position: absolute; right: 0; top: 50%; width: 26px; border-top: 2px solid var(--muted); }
-.org ul > li::after { content: ''; position: absolute; right: 0; top: 0; bottom: 0; border-right: 2px solid var(--muted); }
-.org ul > li:first-child::after { top: 50%; }
-.org ul > li:last-child::after { bottom: 50%; }
-.org ul > li:only-child::after { display: none; }
-.hb { flex: none; width: 150px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow); text-align: center; font-size: .85rem; line-height: 1.5; }
-.hb > b { display: block; background: var(--done); color: var(--done-ink); padding: 1px 6px; font-size: .72rem; font-weight: 600; overflow-wrap: anywhere; }
-.hb.mgr > b { background: var(--accent); color: var(--accent-ink); }
-.hb > span { display: block; padding: 5px 6px; overflow-wrap: anywhere; font-weight: 600; }
-.hb > small { display: block; padding: 0 6px 5px; color: var(--muted); font-size: .72rem; }
-.hb.me { outline: 2px solid var(--wip-line); }
-.flow { position: relative; direction: rtl; }
-.flowwrap { overflow-x: auto; padding: 4px 0 12px; }
-.flow svg { position: absolute; inset: 0; pointer-events: none; }
-.flow .hb { position: absolute; width: 150px; }
-.hb.f-ok > b { background: var(--done); color: var(--done-ink); }
-.hb.f-wip > b { background: var(--wip-line); color: #2a2000; }
-.hb.f-rev > b { background: var(--rev-line); color: #2a1200; }
-.hb.crit { border: 2px solid var(--rej-line); }
-.hb.f-late > span { color: var(--rej-fg); }
+.ghwrap { overflow: auto; direction: rtl; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); max-height: 70vh; }
+.gh { position: relative; direction: rtl; background-image: radial-gradient(var(--line) 1.4px, transparent 1.4px); background-size: 18px 18px; }
+.gh svg { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+.nd { position: absolute; width: 158px; box-sizing: border-box; border: 1.5px solid var(--muted); border-radius: 8px; background: var(--surface); box-shadow: 0 2px 6px rgba(15, 27, 42, .18); text-align: center; font-size: .85rem; line-height: 1.45; display: flex; flex-direction: column; }
+.nd.drag { box-shadow: 0 6px 16px rgba(15, 27, 42, .35); z-index: 3; }
+.ndh { display: block; border-radius: 6px 6px 0 0; padding: 0 6px; font-size: .72rem; font-weight: 600; cursor: grab; touch-action: none; user-select: none; background: var(--done); color: var(--done-ink); }
+.nd > span { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 8px; font-weight: 600; font-size: .82rem; overflow-wrap: anywhere; }
+.nd > small { display: block; padding: 0 6px 3px; color: var(--muted); font-size: .7rem; }
+.nd.mgr .ndh { background: var(--accent); color: var(--accent-ink); }
+.nd.me { border-color: var(--wip-line); box-shadow: 0 0 0 2px var(--wip-line); }
+.nd.f-wip .ndh { background: var(--wip-line); color: #2a2000; }
+.nd.f-rev .ndh { background: var(--rev-line); color: #2a1200; }
+.nd.crit { border-color: var(--rej-line); box-shadow: 0 0 0 2px var(--rej-line); }
+.nd.shared { border-style: dashed; }
+.nd.f-late > span { color: var(--rej-fg); }
+.pt { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); box-sizing: border-box; }
+.pt.pin { right: -6px; }
+.pt.pout { left: -6px; }
+.linkbtn { background: none; border: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
 .tabs .seg { display: flex; flex-wrap: wrap; }
 .tabs .seg button { padding: 0 12px; }
 .extras { display: grid; gap: 6px; min-width: 0; }
@@ -236,7 +228,7 @@ const S = {
   users: [], uLoaded: false, tasks: [], tLoaded: false,
   live: false, slow: false, failed: false, err: '', tab: 'tasks', busyLogin: false,
   open: {}, drafts: {}, armed: null, busy: {},
-  files: [], comments: {}, dir: [], convs: [], cmem: [], msgs: [], cLoaded: false, chatErr: false, chatOpen: null, viewer: null, seen: {}, seenInit: false, boards: [], bLoaded: false
+  files: [], comments: {}, dir: [], convs: [], cmem: [], msgs: [], cLoaded: false, chatErr: false, chatOpen: null, viewer: null, seen: {}, seenInit: false, boards: [], bLoaded: false, npos: {}
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
@@ -771,8 +763,8 @@ function reviewable(t) {
 }
 function nav() {
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal();
-  const tabs = mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'چارت'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['chart', 'چارت']]);
+  const tabs = mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['chart', 'ساختار سازمانی']]);
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -1461,7 +1453,7 @@ function teamView() {
 /* ---------- projects + critical points ---------- */
 const mapBoard = (b) => ({
   id: b.id, name: String(b.name || ''), note: String(b.note || ''), createdBy: b.created_by || '',
-  tasks: (b.tasks || []).map(function (t) { return { id: t.id, title: String(t.title || ''), memberId: t.member_id, status: normStatus(t.status), dueDate: t.due_date ? String(t.due_date).slice(0, 10) : '', estDays: Number(t.est_days) || 0 }; }),
+  tasks: (b.tasks || []).map(function (t) { return { id: t.id, title: String(t.title || ''), memberId: t.member_id, status: normStatus(t.status), dueDate: t.due_date ? String(t.due_date).slice(0, 10) : '', estDays: Number(t.est_days) || 0, projs: (t.projs || []).slice() }; }),
   deps: (b.deps || []).map(function (d) { return { taskId: d.task_id, needsId: d.needs_id }; })
 });
 let loadingBoards = false, againBoards = false;
@@ -1539,11 +1531,13 @@ function addProjectTask(b) {
   if (!title || !member) { showToast('نام کار و فرد را مشخص کنید.'); return; }
   const days = Math.max(1, Math.min(365, parseInt(d.days, 10) || 1));
   const needs = Object.keys(d.needs || {}).filter(function (k) { return d.needs[k]; });
+  const also = Object.keys(d.also || {}).filter(function (k) { return d.also[k]; });
   const id = newId();
-  S.drafts['pt' + b.id] = { member: member, title: '', days: '', needs: {} }; render();
+  S.drafts['pt' + b.id] = { member: member, title: '', days: '', needs: {}, also: {} }; render();
   guard(function () {
     S.lastOwnAdd = Date.now();
     return sb.from('tasks').insert({ id: id, title: title, note: '', member_id: member, position: Date.now(), status: 'todo', created_by: S.me.id, project_id: b.id, est_days: days }).then(ok)
+      .then(function () { return also.reduce(function (p, pid) { return p.then(function () { return sb.rpc('link_task_project', { tid: id, pid: pid, on_: true }).then(ok); }); }, Promise.resolve()); })
       .then(function () { return needs.length ? sb.rpc('set_task_deps', { tid: id, needs: needs }).then(ok) : null; })
       .then(function () { showToast('کار به پروژه اضافه شد.'); return Promise.all([loadTasks(), loadBoards()]); });
   });
@@ -1553,57 +1547,94 @@ function saveDeps(b, t) {
   const cur = b.deps.filter(function (x) { return x.taskId === t.id; }).map(function (x) { return x.needsId; });
   const needs = d.needs ? Object.keys(d.needs).filter(function (k) { return d.needs[k]; }) : cur;
   const days = d.days == null || d.days === '' ? t.estDays : Math.max(1, Math.min(365, parseInt(d.days, 10) || 1));
+  const cur2 = t.projs.filter(function (x) { return x !== b.id; });
+  const want2 = d.projs ? Object.keys(d.projs).filter(function (k) { return d.projs[k]; }) : cur2;
+  const links = S.boards.filter(function (o) { return o.id !== b.id; }).map(function (o) { return { pid: o.id, on: want2.indexOf(o.id) >= 0 }; })
+    .filter(function (l) { return l.on !== (cur2.indexOf(l.pid) >= 0); });
   guard(function () {
-    return sb.rpc('set_task_deps', { tid: t.id, needs: needs }).then(ok)
+    return links.reduce(function (p, l) { return p.then(function () { return sb.rpc('link_task_project', { tid: t.id, pid: l.pid, on_: l.on }).then(ok); }); }, Promise.resolve())
+      .then(function () { return sb.rpc('set_task_deps', { tid: t.id, needs: needs }).then(ok); })
       .then(function () { return days !== t.estDays ? sb.from('tasks').update({ est_days: days }).eq('id', t.id).select('id').then(ok) : null; })
       .then(function () { delete S.drafts['pd' + t.id]; S.open['pe' + t.id] = false; showToast('ذخیره شد.'); return Promise.all([loadBoards(), loadTasks()]); });
   });
 }
 
-function flowChart(b, an) {
-  const lvl = {}, busy = {};
-  const need = function (id) { return b.deps.filter(function (d) { return d.taskId === id; }).map(function (d) { return d.needsId; }); };
-  function L(id) { if (lvl[id] != null) return lvl[id]; if (busy[id]) return 0; busy[id] = true; let m = -1; need(id).forEach(function (n) { m = Math.max(m, L(n)); }); busy[id] = false; return (lvl[id] = m + 1); }
-  b.tasks.forEach(function (t) { L(t.id); });
-  const cols = {}; let maxL = 0;
-  b.tasks.forEach(function (t) { (cols[lvl[t.id]] = cols[lvl[t.id]] || []).push(t); maxL = Math.max(maxL, lvl[t.id]); });
-  const BW = 150, BH = 62, GX = 46, GY = 14, pos = {};
-  let maxRows = 0; Object.keys(cols).forEach(function (k) { maxRows = Math.max(maxRows, cols[k].length); });
-  const W = (maxL + 1) * (BW + GX) - GX, H = maxRows * (BH + GY) - GY;
-  Object.keys(cols).forEach(function (k) {
-    const off = (H - (cols[k].length * (BH + GY) - GY)) / 2;
-    cols[k].forEach(function (t, i) { pos[t.id] = { x: W - BW - Number(k) * (BW + GX), y: off + i * (BH + GY) }; });
+/* Grasshopper-style node canvas: nodes with input/output ports, bezier wires, draggable nodes. Flow runs right → left. */
+function nodeCanvas(key, nodes, edges) {
+  const BW = 158, BH = 68, GX = 76, RH = BH + 16, PAD = 14;
+  let maxL = 0, maxR = 0; nodes.forEach(function (n) { maxL = Math.max(maxL, n.level); maxR = Math.max(maxR, n.row); });
+  const W = (maxL + 1) * (BW + GX) - GX + PAD * 2, H = Math.round(maxR * RH) + BH + PAD * 2;
+  const pos = {};
+  nodes.forEach(function (n) {
+    const sv = S.npos[key + n.id];
+    pos[n.id] = sv ? { x: Math.min(Math.max(0, sv.x), W - BW), y: Math.min(Math.max(0, sv.y), H - BH) } : { x: W - PAD - BW - n.level * (BW + GX), y: PAD + Math.round(n.row * RH) };
   });
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', W); svg.setAttribute('height', H);
-  b.deps.forEach(function (d) {
-    const p = pos[d.needsId], q = pos[d.taskId]; if (!p || !q) return;
-    const x1 = p.x, y1 = p.y + BH / 2, x2 = q.x + BW, y2 = q.y + BH / 2, mx = (x1 + x2) / 2;
-    const crit = an.info[d.taskId] && an.info[d.needsId] && an.info[d.taskId].critical && an.info[d.needsId].critical;
-    const path = document.createElementNS(NS, 'path');
-    path.setAttribute('d', 'M' + x1 + ' ' + y1 + ' H' + mx + ' V' + y2 + ' H' + (x2 + 6));
-    path.setAttribute('fill', 'none'); path.setAttribute('stroke-width', crit ? '2.5' : '1.5');
-    path.setAttribute('stroke', crit ? 'var(--rej-line)' : 'var(--muted)');
-    const ar = document.createElementNS(NS, 'path'); ar.setAttribute('d', 'M' + (x2 + 8) + ' ' + (y2 - 4) + ' L' + x2 + ' ' + y2 + ' L' + (x2 + 8) + ' ' + (y2 + 4) + ' Z');
-    ar.setAttribute('fill', crit ? 'var(--rej-line)' : 'var(--muted)');
-    svg.appendChild(path); svg.appendChild(ar);
+  const wires = [];
+  edges.forEach(function (e) {
+    if (!pos[e.a] || !pos[e.b]) return;
+    const el = document.createElementNS(NS, 'path'); el.setAttribute('fill', 'none');
+    el.style.stroke = e.crit ? 'var(--rej-line)' : e.done ? 'var(--done)' : 'var(--muted)';
+    el.setAttribute('stroke-width', e.crit ? '3' : '2'); el.setAttribute('stroke-linecap', 'round');
+    if (!e.crit && !e.done) el.setAttribute('stroke-opacity', '.8');
+    svg.appendChild(el); wires.push({ a: e.a, b: e.b, el: el });
   });
-  const boxes = b.tasks.map(function (t) {
+  function draw(w) {
+    const a = pos[w.a], b = pos[w.b], xa = a.x, ya = a.y + BH / 2, xb = b.x + BW, yb = b.y + BH / 2, d = Math.max(46, Math.abs(xa - xb) / 2);
+    w.el.setAttribute('d', 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (xb + d) + ' ' + yb + ' ' + xb + ' ' + yb);
+  }
+  wires.forEach(draw);
+  const els = nodes.map(function (n) {
+    const head = h('b', { class: 'ndh' }, n.head);
+    const el = h('div', { class: 'nd ' + (n.cls || ''), style: 'left:' + pos[n.id].x + 'px;top:' + pos[n.id].y + 'px;height:' + BH + 'px', title: n.title },
+      h('i', { class: 'pt pin' }), h('i', { class: 'pt pout' }), head,
+      h('span', null, n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title), n.sub ? h('small', null, n.sub) : null);
+    let drag = null;
+    head.addEventListener('pointerdown', function (ev) { drag = { dx: ev.clientX - pos[n.id].x, dy: ev.clientY - pos[n.id].y }; try { head.setPointerCapture(ev.pointerId); } catch (e) {} el.classList.add('drag'); ev.preventDefault(); });
+    head.addEventListener('pointermove', function (ev) {
+      if (!drag) return;
+      const x = Math.min(Math.max(0, ev.clientX - drag.dx), W - BW), y = Math.min(Math.max(0, ev.clientY - drag.dy), H - BH);
+      pos[n.id] = { x: x, y: y }; el.style.left = x + 'px'; el.style.top = y + 'px';
+      wires.forEach(function (w) { if (w.a === n.id || w.b === n.id) draw(w); });
+    });
+    const end = function () { if (!drag) return; drag = null; el.classList.remove('drag'); S.npos[key + n.id] = { x: pos[n.id].x, y: pos[n.id].y }; };
+    head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
+    return el;
+  });
+  const cv = h('div', { class: 'gh', style: 'width:' + W + 'px;height:' + H + 'px' }, els);
+  cv.insertBefore(svg, cv.firstChild);
+  const moved = Object.keys(S.npos).some(function (k) { return k.indexOf(key) === 0; });
+  return h('div', null, h('div', { class: 'ghwrap' }, cv),
+    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید. ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
+}
+function flowChart(b, an) {
+  const lvl = {}, busy = {}, row = {};
+  const need = function (id) { return b.deps.filter(function (d) { return d.taskId === id; }).map(function (d) { return d.needsId; }); };
+  function L(id) { if (lvl[id] != null) return lvl[id]; if (busy[id]) return 0; busy[id] = true; let m = -1; need(id).forEach(function (n) { m = Math.max(m, L(n)); }); busy[id] = false; return (lvl[id] = m + 1); }
+  b.tasks.forEach(function (t) { L(t.id); });
+  const cols = {}; let maxL = 0, maxN = 0;
+  b.tasks.forEach(function (t) { (cols[lvl[t.id]] = cols[lvl[t.id]] || []).push(t); maxL = Math.max(maxL, lvl[t.id]); });
+  for (let k = 0; k <= maxL; k++) {
+    const c = cols[k] || [];
+    if (k > 0) c.sort(function (x, y) { const f = function (t) { const ns = need(t.id).filter(function (n) { return row[n] != null; }); return ns.length ? ns.reduce(function (a, n) { return a + row[n]; }, 0) / ns.length : 0; }; return f(x) - f(y); });
+    c.forEach(function (t, i) { row[t.id] = i; }); maxN = Math.max(maxN, c.length);
+  }
+  for (let k = 0; k <= maxL; k++) { const c = cols[k] || [], off = (maxN - c.length) / 2; c.forEach(function (t) { row[t.id] += off; }); }
+  const nodes = b.tasks.map(function (t) {
     const i = an.info[t.id], late = !i.done && t.dueDate && t.dueDate < todayStr();
-    const cls = i.done ? 'f-ok' : t.status === 'review' ? 'f-rev' : 'f-wip';
-    return h('div', { class: 'hb ' + cls + (i.critical ? ' crit' : '') + (late ? ' f-late' : ''), style: 'left:' + pos[t.id].x + 'px;top:' + pos[t.id].y + 'px;height:' + BH + 'px', title: t.title },
-      h('b', null, i.done ? 'تأیید شد' : t.status === 'review' ? 'منتظر تأیید' : (i.critical ? 'حیاتی · ' : '') + (i.ready ? 'آزاد' : 'منتظر')),
-      h('span', { style: 'font-size:.8rem;padding-block:2px' }, t.title.length > 26 ? t.title.slice(0, 25) + '…' : t.title),
-      h('small', null, nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '')));
+    return { id: t.id, level: lvl[t.id], row: row[t.id], title: t.title,
+      cls: (i.done ? 'f-ok' : t.status === 'review' ? 'f-rev' : 'f-wip') + (i.critical ? ' crit' : '') + (late ? ' f-late' : '') + (t.projs.length > 1 ? ' shared' : ''),
+      head: i.done ? 'تأیید شد' : t.status === 'review' ? 'منتظر تأیید' : (i.critical ? 'حیاتی · ' : '') + (i.ready ? 'آزاد' : 'منتظر'),
+      sub: nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '') + (t.projs.length > 1 ? ' · مشترک' : '') };
   });
-  const box = h('div', { class: 'flow', style: 'width:' + W + 'px;height:' + H + 'px' }, boxes);
-  box.insertBefore(svg, box.firstChild);
-  return h('div', { class: 'flowwrap' }, box);
+  const edges = b.deps.map(function (d) { const a = an.info[d.needsId], c = an.info[d.taskId]; return { a: d.needsId, b: d.taskId, crit: !!(a && c && a.critical && c.critical), done: !!(a && a.done) }; });
+  return nodeCanvas('p' + b.id + ':', nodes, edges);
 }
 function boardCard(b) {
   const an = analyze(b), open = S.open['pj' + b.id] !== false && (S.open['pj' + b.id] || S.boards.length === 1);
   const byId = {}; b.tasks.forEach(function (t) { byId[t.id] = t; });
-  const mgr = isManager(), canDel = mgr && (isOwnerMe() || b.createdBy === S.me.id);
+  const mgr = isManager(), canDel = mgr && (isOwnerMe() || b.createdBy === S.me.id || isAbove(b.createdBy));
   const mine = function (t) { return mgr && S.tasks.some(function (x) { return x.id === t.id; }); };
   const finished = an.total > 0 && an.doneCount === an.total;
   const head = h('div', { class: 'mhead' },
@@ -1633,7 +1664,7 @@ function boardCard(b) {
     const possible = b.tasks.filter(function (o) { return o.id !== t.id && !(function needsT(id, seen) { if (id === t.id) return true; if (seen[id]) return false; seen[id] = true; return b.deps.some(function (x) { return x.taskId === id && needsT(x.needsId, seen); }); })(o.id, {}); });
     return h('div', { class: 'trow ' + (i.done ? 's-ok' : t.status === 'review' ? 's-rev' : i.critical ? 's-rej' : 's-wip'), style: 'align-items:flex-start;flex-wrap:wrap' },
       h('div', { class: 't' }, t.title,
-        h('small', null, nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '') + (waits.length ? ' · منتظر: ' + waits.join('، ') : i.done ? '' : ' · آزاد برای شروع')),
+        h('small', null, nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '') + (waits.length ? ' · منتظر: ' + waits.join('، ') : i.done ? '' : ' · آزاد برای شروع') + (t.projs.length > 1 ? ' · مشترک با: ' + t.projs.filter(function (x) { return x !== b.id; }).map(function (x) { const o = S.boards.filter(function (q) { return q.id === x; })[0]; return o ? o.name : 'پروژهٔ دیگر'; }).join('، ') : '')),
         h('span', { class: 'chips' }, i.done ? pill('ok', 'تأیید شد') : pill(t.status === 'review' ? 'rev' : 'wip', stLabel(t)),
           i.critical ? pill('rej', 'حیاتی') : (!i.done && i.slack ? pill('idle', fa(i.slack) + ' روز فرجه') : null), duePill(t))),
       mine(t) && !i.done ? h('button', { type: 'button', class: 'toggle', onclick: function () { S.open['pe' + t.id] = !editing; render(); } }, 'پیش‌نیاز و زمان') : null,
@@ -1645,6 +1676,11 @@ function boardCard(b) {
           const on = dd.needs ? !!dd.needs[o.id] : needNow.indexOf(o.id) >= 0;
           return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: function (e) { const d = (S.drafts['pd' + t.id] = S.drafts['pd' + t.id] || {}); if (!d.needs) { d.needs = {}; needNow.forEach(function (k) { d.needs[k] = true; }); } d.needs[o.id] = e.target.checked; } }), ' ' + o.title);
         }) : h('p', { class: 'meta' }, 'کار دیگری در این پروژه نیست.'),
+        S.boards.length > 1 ? h('p', { class: 'sub' }, 'این کار در این پروژه‌ها هم باشد (کار مشترک):') : null,
+        S.boards.filter(function (o) { return o.id !== b.id; }).map(function (o) {
+          const on = dd.projs ? !!dd.projs[o.id] : t.projs.indexOf(o.id) >= 0;
+          return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: function (e) { const x = (S.drafts['pd' + t.id] = S.drafts['pd' + t.id] || {}); if (!x.projs) { x.projs = {}; t.projs.forEach(function (k) { x.projs[k] = true; }); } x.projs[o.id] = e.target.checked; } }), ' ' + o.name);
+        }),
         h('div', null, h('button', { type: 'button', class: 'btn small primary', onclick: function () { saveDeps(b, t); } }, 'ذخیره')))
         : null);
   });
@@ -1662,7 +1698,30 @@ function boardCard(b) {
         h('input', { id: 'ptd-' + b.id, class: 'ltr', type: 'number', min: '1', max: '365', value: d.days || '', oninput: function (e) { (S.drafts['pt' + b.id] = S.drafts['pt' + b.id] || { needs: {} }).days = e.target.value; } })),
       b.tasks.length ? h('p', { class: 'sub' }, 'منتظر تمام‌شدن کدام کارها باشد؟ (اختیاری)') : null,
       b.tasks.map(function (o) { return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!(d.needs && d.needs[o.id]), onchange: function (e) { const x = (S.drafts['pt' + b.id] = S.drafts['pt' + b.id] || { needs: {} }); x.needs = x.needs || {}; x.needs[o.id] = e.target.checked; } }), ' ' + o.title); }),
+      S.boards.length > 1 ? h('p', { class: 'sub' }, 'در این پروژه‌ها هم باشد؟ (کار مشترک، مثل خرید مواد اولیه)') : null,
+      S.boards.filter(function (o) { return o.id !== b.id; }).map(function (o) { return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!(d.also && d.also[o.id]), onchange: function (e) { const x = (S.drafts['pt' + b.id] = S.drafts['pt' + b.id] || { needs: {} }); x.also = x.also || {}; x.also[o.id] = e.target.checked; } }), ' ' + o.name); }),
       h('div', null, h('button', { type: 'submit', class: 'btn primary' }, icon('plus'), 'افزودن کار'))));
+    const inB = {}; b.tasks.forEach(function (t) { inB[t.id] = true; });
+    const pool = S.tasks.filter(function (t) { return !inB[t.id] && t.status !== 'done' && t.status !== 'approved'; });
+    if (pool.length) kids.push(h('div', { class: 'form detail' }, h('strong', null, 'افزودن کارِ موجود به این پروژه'),
+      h('div', { class: 'field' }, h('label', { for: 'pl-' + b.id }, 'کدام کار؟'),
+        h('select', { id: 'pl-' + b.id, onchange: function (e) { S.drafts['pl' + b.id] = e.target.value; } },
+          [h('option', { value: '' }, '— انتخاب کنید —')].concat(pool.map(function (t) { return h('option', { value: t.id, selected: S.drafts['pl' + b.id] === t.id }, t.title + ' (' + nameOf(t.memberId) + ')'); })))),
+      h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () {
+        const tid = S.drafts['pl' + b.id]; if (!tid) return; S.drafts['pl' + b.id] = '';
+        guard(function () { return sb.rpc('link_task_project', { tid: tid, pid: b.id, on_: true }).then(ok).then(function () { showToast('کار به پروژه وصل شد.'); return Promise.all([loadBoards(), loadTasks()]); }); });
+      } }, 'افزودن'))));
+    if (canDel) {
+      const rd = S.drafts['pr' + b.id] || {};
+      kids.push(h('form', { class: 'form detail', onsubmit: function (e) { e.preventDefault();
+        const cd = S.drafts['pr' + b.id] || {}; const nm = (cd.name != null ? cd.name : b.name).trim(), nt = (cd.note != null ? cd.note : b.note).trim(); if (!nm) return;
+        delete S.drafts['pr' + b.id];
+        guard(function () { return sb.from('projects').update({ name: nm.slice(0, 80), note: nt.slice(0, 500) }).eq('id', b.id).select('id').then(ok).then(function (r) { if (!r.data || !r.data.length) throw new Error('not allowed'); showToast('ذخیره شد.'); return loadBoards(); }); }); } },
+        h('strong', null, 'ویرایش پروژه'),
+        h('div', { class: 'field' }, h('label', { for: 'prn-' + b.id }, 'نام'), h('input', { id: 'prn-' + b.id, type: 'text', maxlength: '80', value: rd.name != null ? rd.name : b.name, oninput: function (e) { (S.drafts['pr' + b.id] = S.drafts['pr' + b.id] || {}).name = e.target.value; } })),
+        h('div', { class: 'field' }, h('label', { for: 'prt-' + b.id }, 'توضیح'), h('input', { id: 'prt-' + b.id, type: 'text', maxlength: '500', value: rd.note != null ? rd.note : b.note, oninput: function (e) { (S.drafts['pr' + b.id] = S.drafts['pr' + b.id] || {}).note = e.target.value; } })),
+        h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ تغییرات'))));
+    }
     if (canDel) kids.push(h('div', null, S.armed === 'pj' + b.id
       ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, 'تأیید حذف پروژه')
       : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, icon('trash'), 'حذف پروژه (کارها می‌مانند)')));
@@ -1690,27 +1749,28 @@ function orgPeople() {
   const src = S.dir.length ? S.dir : S.users;
   return src.map(function (p) { return { id: p.id, name: p.name, role: p.role, parentId: p.parentId || '', title: p.title || '', isOwner: !!p.isOwner }; });
 }
-function orgNode(p, kids, seen) {
-  seen[p.id] = true;
-  const sub = kids(p.id).filter(function (c) { return !seen[c.id]; });
-  const self = S.me && p.id === S.me.id;
-  const label = p.title || (p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو');
-  const box = h('div', { class: 'hb' + (p.role === 'manager' ? ' mgr' : '') + (self ? ' me' : '') },
-    h('b', null, label), h('span', null, p.name + (self ? ' (شما)' : '')),
-    p.title ? h('small', null, p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو') : null);
-  return h('li', null, box, sub.length ? h('ul', null, sub.map(function (c) { return orgNode(c, kids, seen); })) : null);
-}
 function chartView() {
   const ppl = orgPeople(), by = {};
   ppl.forEach(function (p) { by[p.id] = p; });
   const kids = function (id) { return ppl.filter(function (p) { return p.parentId === id && p.id !== id; }).sort(function (a, b) { return a.role === b.role ? 0 : a.role === 'manager' ? -1 : 1; }); };
   const roots = ppl.filter(function (p) { return !p.parentId || !by[p.parentId]; }).sort(function (a, b) { return (b.isOwner ? 1 : 0) - (a.isOwner ? 1 : 0); });
-  const seen = {};
-  const tree = roots.map(function (r) { return orgNode(r, kids, seen); });
-  ppl.forEach(function (p) { if (!seen[p.id]) tree.push(orgNode(p, kids, seen)); });
-  return [h('section', { class: 'sec' }, h('h2', null, 'چارت سازمانی'),
-    h('p', { class: 'meta' }, 'ساختار تیم: هر نفر زیر نظر کسی است که بالای او وصل شده. ریشه سمت راست است و زیرمجموعه‌ها به سمت چپ باز می‌شوند؛ برای دیدن همه، چارت را بکشید.'),
-    ppl.length ? h('div', { class: 'orgwrap' }, h('ul', { class: 'org' }, tree)) : h('p', { class: 'meta' }, 'در حال بارگذاری…'))];
+  const seen = {}, nodes = [], edges = []; let next = 0;
+  function walk(p, lv, parent) {
+    seen[p.id] = true;
+    const ks = kids(p.id).filter(function (c) { return !seen[c.id]; });
+    const self = S.me && p.id === S.me.id;
+    const label = p.title || (p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو');
+    const node = { id: p.id, level: lv, row: 0, title: p.name + (self ? ' (شما)' : ''), head: label, sub: p.title ? (p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو') : '', cls: (p.role === 'manager' ? 'mgr' : 'f-ok') + (self ? ' me' : '') };
+    nodes.push(node); if (parent) edges.push({ a: parent, b: p.id });
+    if (!ks.length) node.row = next++;
+    else { const rs = ks.map(function (c) { return walk(c, lv + 1, p.id).row; }); node.row = (Math.min.apply(null, rs) + Math.max.apply(null, rs)) / 2; }
+    return node;
+  }
+  roots.forEach(function (r) { walk(r, 0, null); });
+  ppl.forEach(function (p) { if (!seen[p.id]) walk(p, 0, null); });
+  return [h('section', { class: 'sec' }, h('h2', null, 'ساختار سازمانی'),
+    h('p', { class: 'meta' }, 'مالک سمت راست است و زیرمجموعه‌ها به سمت چپ باز می‌شوند؛ هر سیم یعنی «زیر نظر». کادرها را می‌توانید بکشید و جابه‌جا کنید.'),
+    ppl.length ? nodeCanvas('org:', nodes, edges) : h('p', { class: 'meta' }, 'در حال بارگذاری…'))];
 }
 
 /* ---------- member ---------- */
