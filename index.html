@@ -158,6 +158,7 @@ button, input { font: inherit; color: inherit; }
 .wdel { position: absolute; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--danger); color: var(--danger-ink); font-size: 18px; line-height: 1; cursor: pointer; z-index: 4; padding: 0; }
 .ghwrap.view .nd { cursor: default; }
 .ghwrap.view .ndh { cursor: default; }
+.warn { color: var(--rej-fg); font-weight: 600; }
 .linkbtn { background: none; border: 0; color: var(--accent); text-decoration: underline; font: inherit; cursor: pointer; padding: 0; }
 .tabs .seg { display: flex; flex-wrap: wrap; }
 .tabs .seg button { padding: 0 12px; }
@@ -728,11 +729,24 @@ function saveEdit(t) {
   S.open['ed' + t.id] = false; delete S.drafts['te' + t.id]; delete S.drafts['jpe' + t.id]; render();
   guard(function () { return upd(t.id, { title: title, note: (d.note || '').trim(), due_date: due }); });
 }
+/* who may change the priority of a task: the owner (or deputy); for a manager's own queue only tasks he wrote himself
+   or tasks of people below him; for ordinary members any manager above them */
+function canReorder(t) {
+  if (!isManager()) return false;
+  if (isOwnerMe()) return true;
+  if (!targetIsManager(t)) return true;
+  return (!!t.createdBy && t.createdBy === S.me.id) || isAbove(t.memberId);
+}
+/* only the moved task changes: it is placed between its new neighbours */
 function moveTask(list, i, dir) {
-  if (!isManager()) return;
   const a = list[i], b = list[i + dir];
-  if (!a || !b) return;
+  if (!a || !b || !canReorder(a)) return;
+  const c = list[i + 2 * dir];
+  let np = c ? Math.floor((b.order + c.order) / 2) : b.order + dir * 1000;
+  if (np === b.order || (c && np === c.order)) np = null;
   guard(function () {
+    if (np != null) return upd(a.id, { position: np });
+    if (!canReorder(b)) throw new Error('not allowed');
     return upd(a.id, { position: b.order }).then(function () { return upd(b.id, { position: a.order }); });
   });
 }
@@ -1285,6 +1299,16 @@ function rejectForm(t) {
       h('button', { type: 'submit', class: 'btn reject small' }, icon('x'), 'ثبت رد'),
       h('button', { type: 'button', class: 'btn small', onclick: function () { S.open['rj' + t.id] = false; render(); } }, 'انصراف')));
 }
+/* priority not followed: a lower-priority task was marked done while higher ones were still waiting */
+function jumpWarn(t) {
+  return t.jumpedOver > 0 && t.status !== 'rejected' && t.status !== 'todo'
+    ? h('small', { class: 'warn' }, '⚠ اولویت رعایت نشد: قبل از این باید انجام می‌شد: ' + t.jumpedTitles + (t.jumpedOver > 1 && t.jumpedTitles.split('، ').length < t.jumpedOver ? ' …' : '')) : null;
+}
+function passedOver(t, sp) {
+  if (t.status !== 'todo' && t.status !== 'rejected') return null;
+  const by = sp.review.concat(sp.approved).filter(function (x) { return x.jumpedOver > 0 && x.jumpedTitles.split('، ').indexOf(t.title) >= 0; })[0];
+  return by ? h('small', { class: 'warn' }, '⚠ عقب افتاده: «' + by.title + '» که اولویت پایین‌تری داشت جلوتر انجام شد.') : null;
+}
 function reviewItem(t) {
   const asking = !!S.open['rj' + t.id];
   return h('article', { class: 'card rev' },
@@ -1292,6 +1316,7 @@ function reviewItem(t) {
       h('div', { class: 'mname' }, h('h3', null, memberName(t.memberId)), pill('rev', 'منتظر تأیید'))),
     h('p', { class: 'cur' }, h('span', { class: 'lbl' }, 'عضو می‌گوید انجام شده'), h('b', null, t.title), t.note ? h('span', { class: 'note' }, t.note) : null),
     h('p', { class: 'meta' }, 'ارسال شد ' + ago(t.submittedAt || Date.now())),
+    t.jumpedOver > 0 ? h('div', { class: 'notice rej' }, '⚠ اولویت رعایت نشد. قبل از این کار باید انجام می‌شد: ' + t.jumpedTitles + '. می‌توانید پیگیری کنید.') : null,
     duePill(t),
     taskExtras(t),
     asking ? rejectForm(t) : h('div', { class: 'row2' },
@@ -1310,7 +1335,7 @@ function stateRow(t, sp) {
   else { p = pill('idle', 'در صف'); }
   const qi = inQueue ? q.indexOf(t) : -1;
   const controls = [];
-  if (inQueue) {
+  if (inQueue && canReorder(t)) {
     controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت بالاتر', disabled: qi === 0, onclick: function () { moveTask(q, qi, -1); } }, icon('up')));
     controls.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت پایین‌تر', disabled: qi === q.length - 1, onclick: function () { moveTask(q, qi, 1); } }, icon('down')));
   }
@@ -1326,6 +1351,7 @@ function stateRow(t, sp) {
     h('div', { class: 't' }, h('b', null, t.title), p, duePill(t),
       t.note ? h('small', null, t.note) : null,
       t.status === 'rejected' && t.rejectNote ? h('small', null, 'دلیل رد: ' + t.rejectNote) : null,
+      jumpWarn(t), passedOver(t, sp),
       targetIsManager(t) && t.createdBy && t.createdBy !== t.memberId ? h('small', null, 'ساخته‌شده توسط ' + nameOf(t.createdBy) + ' · تأیید با او') : null,
       taskExtras(t)),
     controls);
@@ -1343,6 +1369,7 @@ function memberCard(m) {
   else {
     if (cur) pills.push(cur.status === 'rejected' ? pill('rej', 'رد شده، دوباره') : pill('wip', 'در حال انجام'));
     if (sp.review.length) pills.push(pill('rev', fa(sp.review.length) + ' منتظر تأیید'));
+    if (sp.review.concat(sp.approved).some(function (x) { return x.jumpedOver > 0 && x.status === 'review'; }) || (cur && sp.review.some(function (x) { return x.jumpedOver > 0; }))) pills.push(pill('rej', '⚠ اولویت رعایت نشد'));
     if (!cur && !sp.review.length) pills.push(pill('ok', 'همه تأیید شد'));
   }
   return h('article', { class: 'card' },
@@ -1930,16 +1957,25 @@ function myWork(m, heading) {
   if (sp.review.length) {
     out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'منتظر تأیید مسئول'),
       h('div', { class: 'card feed' }, sp.review.map(function (t) {
-        return h('div', { class: 'trow s-rev' }, h('div', { class: 't' }, h('b', null, t.title), pill('rev', 'منتظر تأیید'), h('small', null, 'ارسال شد ' + ago(t.submittedAt || Date.now())), taskExtras(t)),
+        return h('div', { class: 'trow s-rev' }, h('div', { class: 't' }, h('b', null, t.title), pill('rev', 'منتظر تأیید'), h('small', null, 'ارسال شد ' + ago(t.submittedAt || Date.now())), t.jumpedOver > 0 ? h('small', { class: 'warn' }, 'مسئول مطلع شد که اولویت رعایت نشده است.') : null, taskExtras(t)),
           h('button', { type: 'button', class: 'btn small', disabled: S.busy[t.id], onclick: function () { submitTask(t, false); } }, icon('undo'), 'پس‌گرفتن'));
       }))));
   }
   if (sp.queue.length > 1) {
     out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'کارهای بعدی'),
       h('div', { class: 'card feed' }, sp.queue.slice(1).map(function (t, i) {
+        const mineRow = t.memberId === S.me.id, qi = i + 1, ctrl = [];
+        if (mineRow && canReorder(t)) {
+          ctrl.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت بالاتر', onclick: function () { moveTask(sp.queue, qi, -1); } }, icon('up')));
+          ctrl.push(h('button', { type: 'button', class: 'iconbtn', 'aria-label': 'اولویت پایین‌تر', disabled: qi === sp.queue.length - 1, onclick: function () { moveTask(sp.queue, qi, 1); } }, icon('down')));
+        }
+        if (mineRow) ctrl.push(S.armed === 'skip' + t.id
+          ? h('button', { type: 'button', class: 'btn small done', disabled: S.busy[t.id], onclick: function () { arm('skip' + t.id, function () { submitTask(t, true); }); } }, 'تأیید: بدون رعایت اولویت انجام شد')
+          : h('button', { type: 'button', class: 'btn small', disabled: S.busy[t.id], title: 'اگر کار بالاتر را نمی‌توانید انجام دهید و این را انجام داده‌اید', onclick: function () { arm('skip' + t.id, function () { submitTask(t, true); }); } }, icon('check'), 'این را انجام دادم'));
         return h('div', { class: 'trow' + (t.status === 'rejected' ? ' s-rej' : '') }, h('span', { class: 'pos' }, fa(i + 2)),
-          h('div', { class: 't' }, h('b', null, t.title), t.status === 'rejected' ? pill('rej', 'رد شد') : null, duePill(t), t.note ? h('small', null, t.note) : null, taskExtras(t)));
-      }))));
+          h('div', { class: 't' }, h('b', null, t.title), t.status === 'rejected' ? pill('rej', 'رد شد') : null, duePill(t), t.note ? h('small', null, t.note) : null, taskExtras(t)), ctrl);
+      }),
+      h('p', { class: 'meta' }, 'اگر نتوانستید کار بالاتر را انجام دهید، کار بعدی را انجام دهید و «این را انجام دادم» را بزنید؛ مسئول‌تان مطلع می‌شود که اولویت رعایت نشده تا پیگیری کند.'))));
   }
   if (sp.approved.length) {
     const open = !!S.open.doneList;
@@ -2010,7 +2046,8 @@ function mapTask(x) {
     status: normStatus(x.status), submittedAt: ms(x.submitted_at), approvedAt: ms(x.approved_at),
     rejectedAt: ms(x.rejected_at), rejectNote: String(x.reject_note || ''),
     dueDate: x.due_date ? String(x.due_date).slice(0, 10) : '', rejectCount: Number(x.reject_count) || 0, createdAt: ms(x.created_at) || 0, createdBy: x.created_by || '',
-    projectId: x.project_id || '', estDays: Number(x.est_days) || 0
+    projectId: x.project_id || '', estDays: Number(x.est_days) || 0,
+    jumpedOver: Number(x.jumped_over) || 0, jumpedTitles: String(x.jumped_titles || '')
   };
 }
 const mapFile = (x) => ({ id: x.id, taskId: x.task_id, uploaderId: x.uploader_id, name: String(x.name || ''), thumb: String(x.thumb || ''), mime: String(x.mime || 'image/jpeg'), size: Number(x.size) || 0, createdAt: ms(x.created_at) || 0 });
@@ -2114,7 +2151,7 @@ function loadTasks() {
         if (was === t.status || (ownTouch[t.id] && now - ownTouch[t.id] < 5000)) return;
         if (t.memberId === mine && was === 'review' && t.status === 'approved') alertUser('«' + t.title + '» تأیید شد', 'task-' + t.id);
         else if (t.memberId === mine && was === 'review' && t.status === 'rejected') alertUser('«' + t.title + '» رد شد. دوباره انجامش دهید.', 'task-' + t.id);
-        else if (mgr && t.status === 'review' && t.memberId !== mine) alertUser(memberName(t.memberId) + ' کار «' + t.title + '» را برای تأیید فرستاد', 'task-' + t.id);
+        else if (mgr && t.status === 'review' && t.memberId !== mine) alertUser(memberName(t.memberId) + ' کار «' + t.title + '» را برای تأیید فرستاد' + (t.jumpedOver > 0 ? ' ⚠ بدون رعایت اولویت (قبل از آن باید «' + t.jumpedTitles + '» انجام می‌شد)' : ''), 'task-' + t.id);
       });
     }
     S.tasks = next; S.tLoaded = true; S.failed = false; S.slow = false;
