@@ -151,11 +151,20 @@ button, input { font: inherit; color: inherit; }
 .nd.f-wip .ndh { background: var(--wip-line); color: #2a2000; }
 .nd.f-rev .ndh { background: var(--rev-line); color: #2a1200; }
 .nd.crit { border-color: var(--rej-line); box-shadow: 0 0 0 2px var(--rej-line); }
+.lasso { position: absolute; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); border-radius: 6px; pointer-events: none; z-index: 4; }
+.nd.picked { outline: 3px solid var(--accent); outline-offset: 2px; }
+.nd.g0 { border-color: #1f77b4; } .nd.g1 { border-color: #e07b00; } .nd.g2 { border-color: #2a9d5c; } .nd.g3 { border-color: #b03a9a; } .nd.g4 { border-color: #8a6d00; } .nd.g5 { border-color: #c0392b; }
+.nd[class*=" g"] { border-width: 3px; }
+.gchip { display: inline-flex; align-items: center; gap: 6px; padding: 1px 10px; border-radius: 999px; border: 2px solid var(--muted); font-size: .8rem; font-weight: 600; }
+.gchip.g0 { border-color: #1f77b4; } .gchip.g1 { border-color: #e07b00; } .gchip.g2 { border-color: #2a9d5c; } .gchip.g3 { border-color: #b03a9a; } .gchip.g4 { border-color: #8a6d00; } .gchip.g5 { border-color: #c0392b; }
 .nd.shared { border-style: dashed; }
 .nd.f-late > span { color: var(--rej-fg); }
 .pt { position: absolute; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); box-sizing: border-box; }
 .pt.pin { right: -6px; }
 .pt.pout { left: -6px; }
+.gh.vert .pt { right: auto; left: 50%; top: auto; margin: 0 0 0 -5px; }
+.gh.vert .pt.pin { top: -6px; }
+.gh.vert .pt.pout { bottom: -6px; }
 .pt { touch-action: none; }
 .wiring .pt { cursor: crosshair; background: var(--accent-soft); border-color: var(--accent); }
 .wiring .pt::after { content: ''; position: absolute; inset: -11px; }
@@ -245,7 +254,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -429,7 +438,17 @@ function descendantIds(id, acc) {
   acc = acc || {}; childrenOf(id).forEach(function (c) { if (!acc[c.id]) { acc[c.id] = true; descendantIds(c.id, acc); } }); return acc;
 }
 /* is the manager 'me' above this person (in my visible branch)? */
-function isAbove(pid) { return !!S.me && pid !== S.me.id && !!descendantIds(S.me.id)[pid]; }
+function reachOf(p) { if (!p || p.isOwner) return 1000; const g = S.groups.filter(function (x) { return x.members.indexOf(p.id) > -1; })[0]; return g ? g.depth : 1000; }
+function levelsBelow(aId, bId) {
+  let c = S.users.filter(function (u) { return u.id === bId; })[0], d = 0;
+  while (c && c.parentId && d < 30) { d++; if (c.parentId === aId) return d; c = S.users.filter(function (u) { return u.id === c.parentId; })[0]; }
+  return -1;
+}
+/* above me AND inside my control range (the group's levels limit) */
+function isAbove(pid) { if (!S.me || pid === S.me.id) return false; const d = levelsBelow(S.me.id, pid); return d > 0 && d <= reachOf(S.me); }
+/* a visible person with no known chain to me (older data) keeps the old behaviour; the database enforces the real limit */
+function controls(pid) { if (!isManager()) return false; if (isOwnerMe() || pid === S.me.id) return true; const d = levelsBelow(S.me.id, pid); return d < 0 ? true : d <= reachOf(S.me); }
+function groupOf(id) { return S.groups.filter(function (g) { return g.members.indexOf(id) > -1; })[0] || null; }
 function depMs(v) { if (!v) return 0; if (/^-?infinity/i.test(String(v))) return Infinity; const t = Date.parse(v); return isFinite(t) ? t : 0; }
 const hasPower = (p) => !!p && (p.isOwner || (p.role === 'manager' && p.deputyUntil > Date.now()));
 /* owner, or a manager holding delegated owner power */
@@ -465,6 +484,7 @@ function selfMade(t) { return !!S.me && targetIsManager(t) && t.memberId === S.m
 function canDecide(t) {
   if (!isManager()) return false;
   if (isOwnerMe()) return true;
+  if (!controls(t.memberId)) return false;
   if (!targetIsManager(t)) return true;
   if (t.createdBy) return t.createdBy === S.me.id || isAbove(t.memberId);
   /* old tasks without a recorded creator: only someone above decides */
@@ -473,7 +493,9 @@ function canDecide(t) {
 /* who may delete */
 function canDelete(t) {
   if (!isManager()) return false;
-  if (isOwnerMe() || !targetIsManager(t)) return true;
+  if (isOwnerMe()) return true;
+  if (!controls(t.memberId)) return false;
+  if (!targetIsManager(t)) return true;
   return !t.createdBy || t.createdBy === S.me.id || isAbove(t.memberId);
 }
 function isManager() { return !!S.me && S.me.role === 'manager'; }
@@ -739,6 +761,7 @@ function saveEdit(t) {
 function canReorder(t) {
   if (!isManager()) return false;
   if (isOwnerMe()) return true;
+  if (!controls(t.memberId)) return false;
   if (!targetIsManager(t)) return true;
   return (!!t.createdBy && t.createdBy === S.me.id) || isAbove(t.memberId);
 }
@@ -844,9 +867,8 @@ function tabDragStart(e, id) {
 }
 function nav() {
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
-  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها'], ['requests', 'درخواست‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها']] : [], [['requests', 'درخواست‌ها'], ['chat', 'گفتگو'], ['chart', 'ساختار سازمانی']]));
-  const custom = (S.tabOrder || []).length > 0;
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['diagram', 'نمودار پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -855,7 +877,7 @@ function nav() {
     return h('button', { type: 'button', 'data-tab': t[0], title: 'برای تغییر ترتیب نگه دارید و بکشید', 'aria-pressed': String(S.tab === t[0]),
       onpointerdown: function (e) { tabDragStart(e, t[0]); },
       onclick: function () { if (S.tabSuppress) return; S.tab = t[0]; render(); } }, label);
-  })), custom ? h('button', { type: 'button', class: 'btn small', onclick: function () { S.tabOrder = []; writeTabOrder([]); render(); } }, 'ترتیب اولیه') : null);
+  })));
 }
 function statusLine() {
   if (S.failed) return h('div', { class: 'banner' }, 'خواندن داده‌ها ممکن نشد. صفحه را دوباره باز کنید. اگر ادامه داشت، اجرای schema.sql را در Supabase بررسی کنید.' + (S.failMsg ? ' (' + S.failMsg.slice(0, 140) + ')' : ''));
@@ -1231,6 +1253,10 @@ function chatView() {
     S.chatOpen = null;
   }
   const out = [], mgr = isManager();
+  const last = (c) => { const l = msgsOf(c.id).slice(-1)[0]; return l ? l.createdAt : c.createdAt; };
+  const list = S.convs.slice().sort((a, b) => ((unread(b.id) > 0) - (unread(a.id) > 0)) || last(b) - last(a));
+  out.push(h('section', { class: 'sec' }, h('h2', null, 'گفتگوها'),
+    list.length ? h('div', { class: 'sec' }, list.map(convRow)) : h('p', { class: 'meta' }, mgr ? 'هنوز گفتگویی نیست.' : 'هنوز گفتگویی ندارید. از پایین یک نفر را انتخاب کنید.')));
   if (mgr) {
     const gm = S.drafts.gm || {};
     out.push(h('p', { class: 'meta' }, 'همهٔ گفتگوها برای مسئول‌ها دیده می‌شود. هر عضو فقط گفتگوهایی را می‌بیند که در آن‌ها هست و فقط مسئول می‌تواند کسی را به گفتگو اضافه کند.'));
@@ -1249,10 +1275,6 @@ function chatView() {
       others.length ? h('div', { class: 'chips' }, others.map((p) => h('button', { type: 'button', class: 'btn small', disabled: S.busy.sc, onclick: function () { startChat(p.id); } }, p.name)))
         : h('p', { class: 'meta' }, 'عضو دیگری نیست.')));
   }
-  const last = (c) => { const l = msgsOf(c.id).slice(-1)[0]; return l ? l.createdAt : c.createdAt; };
-  const list = S.convs.slice().sort((a, b) => last(b) - last(a));
-  out.push(h('section', { class: 'sec' }, h('h2', null, 'گفتگوها'),
-    list.length ? h('div', { class: 'sec' }, list.map(convRow)) : h('p', { class: 'meta' }, mgr ? 'هنوز گفتگویی نیست.' : 'هنوز گفتگویی ندارید. از بالا یک نفر را انتخاب کنید.')));
   return out;
 }
 
@@ -1443,7 +1465,7 @@ function memberCard(m) {
     cur ? h('p', { class: 'cur' }, h('span', { class: 'lbl' }, 'کار فعلی'), cur.title) : null,
     last ? h('p', { class: 'meta' }, 'آخرین تأیید: «' + last.title + '» · ' + ago(last.approvedAt || Date.now())) : null,
     m.role === 'manager' && m.id !== S.me.id ? h('p', { class: 'meta' }, 'وظیفه‌ای که برای این مسئول بنویسید را خود شما تأیید می‌کنید.') : null,
-    taskForm(m.id),
+    controls(m.id) ? taskForm(m.id) : h('p', { class: 'meta' }, 'این فرد بیرون از حد کنترل شماست (گروه «' + ((groupOf(S.me.id) || {}).name || '') + '»، تا ' + fa(reachOf(S.me)) + ' رده)؛ وظایفش را می‌بینید ولی نمی‌توانید تغییرشان دهید.'),
     h('div', null, h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['m' + m.id] = !open; render(); } }, 'فهرست وظایف و اولویت', icon(open ? 'up' : 'chev'))),
     open ? detail(m, sp) : null);
 }
@@ -1555,12 +1577,342 @@ const mapBoard = (b) => ({
   deps: (b.deps || []).map(function (d) { return { taskId: d.task_id, needsId: d.needs_id }; })
 });
 let loadingBoards = false, againBoards = false;
+/* ---- گروه‌های ساختار سازمانی: حد کنترل ---- */
+let loadingGroups = false, againGroups = false;
+function loadGroups() {
+  if (!sb || !S.me) return Promise.resolve();
+  if (loadingGroups) { againGroups = true; return Promise.resolve(); }
+  loadingGroups = true;
+  const uid = S.me.id;
+  return Promise.all([sb.from('org_groups').select('*').order('created_at', { ascending: true }), sb.from('group_members').select('*')]).then(function (rs) {
+    if (!S.me || S.me.id !== uid) return;
+    if (rs[0].error || rs[1].error) return;
+    const next = rs[0].data.map(function (g) { return { id: g.id, name: String(g.name || ''), depth: Number(g.depth) || 1, members: rs[1].data.filter(function (m) { return m.group_id === g.id; }).map(function (m) { return m.user_id; }) }; });
+    if (JSON.stringify(next) !== JSON.stringify(S.groups)) { S.groups = next; render(); }
+  }).catch(function () {}).then(function () { loadingGroups = false; if (againGroups) { againGroups = false; loadGroups(); } });
+}
+function saveGroup() {
+  const d = S.drafts.grp || {}, ids = Object.keys(S.grpSel).filter(function (k) { return S.grpSel[k]; });
+  const name = (d.name || '').trim(), depth = Math.max(1, Math.min(20, parseInt(d.depth, 10) || 2));
+  if (!ids.length) { showToast('اول چند نفر را انتخاب کنید (دور کادرها بکشید یا تیک بزنید).'); return; }
+  if (!name) { showToast('برای گروه یک نام بنویسید.'); return; }
+  if (S.busy.grp) return; S.busy.grp = true;
+  guard(function () {
+    return sb.rpc('org_group_save', { gid: S.grpEdit || null, gname: name.slice(0, 40), gdepth: depth, ids: ids }).then(ok).then(function () {
+      S.grpSel = {}; S.grpEdit = null; S.drafts.grp = { name: '', depth: '2' }; showToast('گروه ذخیره شد.'); return loadGroups();
+    });
+  }).then(function () { S.busy.grp = false; render(); });
+}
+function deleteGroup(g) {
+  guard(function () { return sb.rpc('org_group_delete', { gid: g.id }).then(ok).then(function () { if (S.grpEdit === g.id) { S.grpEdit = null; S.grpSel = {}; } showToast('گروه حذف شد؛ اعضایش دوباره بدون محدودیت‌اند.'); return loadGroups(); }); });
+}
+function editGroup(g) {
+  S.grpEdit = g.id; S.grpSel = {}; g.members.forEach(function (i) { S.grpSel[i] = true; });
+  S.drafts.grp = { name: g.name, depth: String(g.depth) }; render();
+}
+function groupsPanel(ppl) {
+  const pw = isOwnerMe(), out = [];
+  const info = h('p', { class: 'meta' }, 'مسئولِ هر گروه فقط تا «تعداد رده»ٔ گروه، زیردستانش را کنترل می‌کند (تأیید، رد، ویرایش، حذف، اولویت، وظیفهٔ تازه). وظایف و گفتگوی پایین‌تر را همچنان می‌بیند. کسی که در هیچ گروهی نیست محدودیتی ندارد.');
+  if (S.groups.length) out.push(h('div', { class: 'detail' }, h('strong', null, 'گروه‌ها'), S.groups.map(function (g, i) {
+    return h('div', { class: 'detail' },
+      h('div', { class: 'reqhead' }, h('span', { class: 'gchip g' + (i % 6) }, g.name), h('span', { class: 'pill' }, 'تا ' + fa(g.depth) + ' رده کنترل')),
+      h('p', { class: 'meta' }, g.members.map(function (id) { return nameOf(id); }).join('، ')),
+      pw ? h('div', { class: 'row2' }, h('button', { type: 'button', class: 'btn small', onclick: function () { editGroup(g); } }, 'ویرایش'), delButton('gd' + g.id, 'حذف گروه', function () { deleteGroup(g); })) : null);
+  })));
+  else out.push(h('p', { class: 'meta' }, 'هنوز گروهی ساخته نشده است.'));
+  if (pw) {
+    const d = S.drafts.grp || (S.drafts.grp = { name: '', depth: '2' });
+    const picked = Object.keys(S.grpSel).filter(function (k) { return S.grpSel[k]; });
+    out.push(h('form', { class: 'form detail', onsubmit: function (e) { e.preventDefault(); saveGroup(); } },
+      h('strong', null, S.grpEdit ? 'ویرایش گروه' : 'تشکیل گروه'),
+      h('p', { class: 'meta' }, 'افراد را با کشیدنِ کادر روی ساختار سازمانی (Shift برای افزودن) یا با تیک‌زدن زیر انتخاب کنید. ' + (picked.length ? fa(picked.length) + ' نفر انتخاب شده.' : '')),
+      h('div', { class: 'checks' }, ppl.map(function (p) {
+        return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!S.grpSel[p.id], onchange: function (e) { S.grpSel[p.id] = e.target.checked; render(); } }), ' ' + p.name + (groupOf(p.id) && !(S.grpEdit && groupOf(p.id).id === S.grpEdit) ? ' (الان در گروه «' + groupOf(p.id).name + '»؛ جابه‌جا می‌شود)' : ''));
+      })),
+      h('div', { class: 'field' }, h('label', { for: 'grp-name' }, 'نام گروه'), h('input', { id: 'grp-name', type: 'text', maxlength: '40', autocomplete: 'off', value: d.name || '', oninput: function (e) { d.name = e.target.value; } })),
+      h('div', { class: 'field' }, h('label', { for: 'grp-depth' }, 'مسئولان این گروه تا چند رده پایین‌تر را کنترل کنند؟'),
+        h('input', { id: 'grp-depth', class: 'ltr', type: 'number', min: '1', max: '20', value: d.depth || '2', oninput: function (e) { d.depth = e.target.value; } })),
+      h('div', { class: 'row2' },
+        h('button', { type: 'submit', class: 'btn primary', disabled: !!S.busy.grp }, S.grpEdit ? 'ذخیرهٔ گروه' : 'تشکیل گروه'),
+        (picked.length || S.grpEdit) ? h('button', { type: 'button', class: 'btn', onclick: function () { S.grpSel = {}; S.grpEdit = null; S.drafts.grp = { name: '', depth: '2' }; render(); } }, 'پاک‌کردن انتخاب') : null)));
+  }
+  return h('section', { class: 'card' }, h('h3', null, 'گروه‌بندی و حد کنترل'), info, out);
+}
+/* ---- انبار: موجودی، ورود و خروجی اکسل (xlsx بدون کتابخانهٔ بیرونی) و CSV ---- */
+const STOCK_COLS = [['code', 'کد'], ['name', 'نام کالا'], ['unit', 'واحد'], ['qty', 'موجودی'], ['location', 'محل'], ['note', 'توضیح']];
+const mapStock = (x) => ({ id: x.id, code: String(x.code || ''), name: String(x.name || ''), unit: String(x.unit || ''), qty: Number(x.qty) || 0, location: String(x.location || ''), note: String(x.note || ''), updatedAt: ms(x.updated_at) || 0 });
+function canStock() { return !!S.me && (isOwnerMe() || String(S.me.title || '').trim() === 'انباردار'); }
+let loadingStock = false, againStock = false;
+function loadStock() {
+  if (!sb || !S.me) return Promise.resolve();
+  if (loadingStock) { againStock = true; return Promise.resolve(); }
+  loadingStock = true;
+  const uid = S.me.id;
+  return sb.from('stock_items').select('*').order('name', { ascending: true }).then(function (r) {
+    if (!S.me || S.me.id !== uid) return;
+    if (r.error) { if (!S.sLoaded) { S.sLoaded = true; S.stockErr = true; render(); } return; }
+    const next = r.data.map(mapStock);
+    const changed = JSON.stringify(next) !== JSON.stringify(S.stock) || !S.sLoaded || S.stockErr;
+    S.stock = next; S.sLoaded = true; S.stockErr = false;
+    if (changed) render();
+  }).catch(function () {}).then(function () { loadingStock = false; if (againStock) { againStock = false; loadStock(); } });
+}
+const normHead = (v) => normDigits(String(v == null ? '' : v)).toLowerCase().replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/[\s‌_\-.:؛:]+/g, '');
+const HEAD_MAP = { code: ['کد', 'کدکالا', 'کدانبار', 'code', 'sku', 'id'], name: ['نام', 'نامکالا', 'کالا', 'شرح', 'شرحکالا', 'عنوان', 'name', 'item', 'title'], unit: ['واحد', 'واحدشمارش', 'unit', 'uom'],
+  qty: ['موجودی', 'تعداد', 'مقدار', 'qty', 'quantity', 'stock', 'count'], location: ['محل', 'مکان', 'قفسه', 'محلنگهداری', 'location', 'place', 'shelf'], note: ['توضیح', 'توضیحات', 'یادداشت', 'note', 'notes', 'description'] };
+function numFa(v) {
+  if (typeof v === 'number') return isFinite(v) ? v : 0;
+  const x = parseFloat(normDigits(String(v == null ? '' : v)).replace(/[,٬،\s]/g, '').replace(/٫/g, '.'));
+  return isFinite(x) ? x : 0;
+}
+/* rows: array of arrays (first non-empty row = headers) -> { items, skipped } */
+function rowsToStock(rows) {
+  rows = rows.filter(function (r) { return r && r.some(function (c) { return String(c == null ? '' : c).trim() !== ''; }); });
+  if (!rows.length) throw new Error('empty');
+  const idx = {};
+  rows[0].forEach(function (c, i) { const k = normHead(c); Object.keys(HEAD_MAP).forEach(function (f) { if (idx[f] == null && HEAD_MAP[f].indexOf(k) > -1) idx[f] = i; }); });
+  if (idx.name == null) throw new Error('no name column');
+  const items = []; let skipped = 0;
+  rows.slice(1).forEach(function (r) {
+    const g = function (f) { return idx[f] == null || r[idx[f]] == null ? '' : String(r[idx[f]]).trim(); };
+    const name = g('name');
+    if (!name) { skipped++; return; }
+    items.push({ code: g('code').slice(0, 40), name: name.slice(0, 120), unit: g('unit').slice(0, 20), qty: Math.max(0, numFa(idx.qty == null ? 0 : r[idx.qty])), location: g('location').slice(0, 60), note: g('note').slice(0, 300) });
+  });
+  return { items: items, skipped: skipped };
+}
+function stockToRows(list) { return [STOCK_COLS.map(function (c) { return c[1]; })].concat(list.map(function (x) { return [x.code, x.name, x.unit, x.qty, x.location, x.note]; })); }
+/* --- minimal zip + xlsx --- */
+const CRC_T = (function () { const t = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], cd = []; let off = 0, cdSize = 0;
+  files.forEach(function (f) {
+    const nm = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data), sz = data.length;
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(12, 0x21, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, sz, true); lh.setUint32(22, sz, true); lh.setUint16(26, nm.length, true);
+    parts.push(new Uint8Array(lh.buffer), nm, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, sz, true); ch.setUint32(24, sz, true); ch.setUint16(28, nm.length, true); ch.setUint32(42, off, true);
+    cd.push(new Uint8Array(ch.buffer), nm); cdSize += 46 + nm.length; off += 30 + nm.length + sz;
+  });
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, cdSize, true); end.setUint32(16, off, true);
+  return new Blob(parts.concat(cd, [new Uint8Array(end.buffer)]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+const xmlEsc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+function colName(i) { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
+function xlsxBlob(rows) {
+  const sheet = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="34" customWidth="1"/><col min="3" max="3" width="10" customWidth="1"/><col min="4" max="4" width="12" customWidth="1"/><col min="5" max="5" width="18" customWidth="1"/><col min="6" max="6" width="34" customWidth="1"/></cols><sheetData>' +
+    rows.map(function (r, ri) { return '<row r="' + (ri + 1) + '">' + r.map(function (v, ci) {
+      const ref = colName(ci) + (ri + 1);
+      return typeof v === 'number' ? '<c r="' + ref + '"><v>' + v + '</v></c>' : '<c r="' + ref + '" t="inlineStr"><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
+    }).join('') + '</row>'; }).join('') + '</sheetData></worksheet>';
+  const hd = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  return zipStore([
+    { name: '[Content_Types].xml', text: hd + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>' },
+    { name: '_rels/.rels', text: hd + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: 'xl/workbook.xml', text: hd + '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="انبار" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+    { name: 'xl/_rels/workbook.xml.rels', text: hd + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>' },
+    { name: 'xl/worksheets/sheet1.xml', text: sheet }
+  ]);
+}
+async function inflateRaw(u8) {
+  if (typeof DecompressionStream === 'undefined') throw new Error('no inflate');
+  const s = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(s).arrayBuffer());
+}
+async function readZip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf), dec = new TextDecoder();
+  let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 70000); i--) { if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; } }
+  if (e < 0) throw new Error('not zip');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true); const files = {};
+  for (let i = 0; i < n; i++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('bad zip');
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    files[name] = { method: method, csize: csize, lho: lho };
+    p += 46 + nlen + elen + clen;
+  }
+  return { names: Object.keys(files), read: async function (name) {
+    const f = files[name]; if (!f) return null;
+    const ln = dv.getUint16(f.lho + 26, true), le = dv.getUint16(f.lho + 28, true), st = f.lho + 30 + ln + le;
+    const raw = u8.subarray(st, st + f.csize);
+    return dec.decode(f.method === 0 ? raw : await inflateRaw(raw));
+  } };
+}
+async function parseXlsx(buf) {
+  const z = await readZip(buf);
+  const sheetName = z.names.indexOf('xl/worksheets/sheet1.xml') > -1 ? 'xl/worksheets/sheet1.xml' : z.names.filter(function (n) { return /^xl\/worksheets\/[^/]+\.xml$/.test(n); }).sort()[0];
+  if (!sheetName) throw new Error('no sheet');
+  const parse = function (t) { return new DOMParser().parseFromString(t, 'application/xml'); };
+  const kids = function (el, ln) { return Array.prototype.filter.call(el.getElementsByTagNameNS('*', ln), function () { return true; }); };
+  const sst = [], sx = await z.read('xl/sharedStrings.xml');
+  if (sx) kids(parse(sx), 'si').forEach(function (si) { sst.push(kids(si, 't').map(function (t) { return t.textContent; }).join('')); });
+  const doc = parse(await z.read(sheetName)), rows = [];
+  kids(doc, 'row').forEach(function (row) {
+    const out = [];
+    Array.prototype.forEach.call(row.childNodes, function (c) {
+      if (c.localName !== 'c') return;
+      const ref = c.getAttribute('r') || '', m = /^([A-Z]+)/.exec(ref);
+      let col = out.length;
+      if (m) { col = 0; for (let i = 0; i < m[1].length; i++) col = col * 26 + (m[1].charCodeAt(i) - 64); col -= 1; }
+      const t = c.getAttribute('t'), v = kids(c, 'v')[0], isEl = kids(c, 'is')[0];
+      let val = '';
+      if (t === 's') val = v ? (sst[parseInt(v.textContent, 10)] || '') : '';
+      else if (t === 'inlineStr') val = isEl ? kids(isEl, 't').map(function (x) { return x.textContent; }).join('') : '';
+      else if (v) val = t === 'str' || t === 'e' ? v.textContent : (t === 'b' ? v.textContent : Number(v.textContent));
+      while (out.length < col) out.push('');
+      out[col] = val;
+    });
+    rows.push(out);
+  });
+  return rows;
+}
+function parseCsv(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/)[0] || '';
+  const delim = [',', ';', '\t'].map(function (d) { return [d, first.split(d).length]; }).sort(function (a, b) { return b[1] - a[1]; })[0][0];
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === delim) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+  return rows;
+}
+function csvBlob(rows) {
+  const esc = (v) => { v = String(v == null ? '' : v); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  return new Blob(['﻿' + rows.map(function (r) { return r.map(esc).join(','); }).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+}
+function saveBlob(blob, name) {
+  const u = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+}
+function stockDay() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function exportStock(kind) {
+  const rows = stockToRows(S.stock);
+  if (kind === 'csv') saveBlob(csvBlob(rows), 'anbar-' + stockDay() + '.csv');
+  else saveBlob(xlsxBlob(rows), 'anbar-' + stockDay() + '.xlsx');
+}
+function pickStockFile(file) {
+  if (!file || !canStock()) return;
+  if (file.size > 5000000) { showToast('فایل بزرگ‌تر از ۵ مگابایت است.'); return; }
+  const isCsv = /\.(csv|txt)$/i.test(file.name);
+  const work = isCsv ? new Promise(function (res, rej) { const fr = new FileReader(); fr.onload = function () { res(parseCsv(String(fr.result))); }; fr.onerror = rej; fr.readAsText(file); })
+    : new Promise(function (res, rej) { const fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = rej; fr.readAsArrayBuffer(file); }).then(parseXlsx);
+  work.then(rowsToStock).then(function (r) {
+    if (!r.items.length) { showToast('در فایل ردیفی با نام کالا پیدا نشد.'); return; }
+    S.stockImport = { name: file.name, items: r.items, skipped: r.skipped, mode: 'merge' }; render();
+  }).catch(function (e) {
+    const m = String((e && e.message) || '');
+    showToast(m === 'no name column' ? 'ستون «نام کالا» در ردیف اول فایل پیدا نشد.' : m === 'no inflate' ? 'این مرورگر فایل اکسل را باز نمی‌کند؛ فایل را به CSV تبدیل کنید.' : 'فایل خوانده نشد. اکسل (xlsx) یا CSV بدهید.');
+  });
+}
+function runStockImport() {
+  const im = S.stockImport; if (!im || S.busy.stockimp) return;
+  S.busy.stockimp = true;
+  guard(function () {
+    return sb.rpc('stock_import', { items: im.items, wipe: im.mode === 'replace' }).then(ok).then(function (r) {
+      S.stockImport = null; showToast(fa(r.data) + ' ردیف وارد شد.'); return loadStock();
+    });
+  }).then(function () { S.busy.stockimp = false; render(); });
+}
+function stockRowFromDraft(d) { return { code: (d.code || '').trim().slice(0, 40), name: (d.name || '').trim().slice(0, 120), unit: (d.unit || '').trim().slice(0, 20), qty: Math.max(0, numFa(d.qty)), location: (d.location || '').trim().slice(0, 60), note: (d.note || '').trim().slice(0, 300) }; }
+function addStock() {
+  const row = stockRowFromDraft(S.drafts.sadd || {});
+  if (!row.name) { showToast('نام کالا را بنویسید.'); return; }
+  guard(function () { return sb.from('stock_items').insert(row).then(ok).then(function () { S.drafts.sadd = {}; showToast('به انبار اضافه شد.'); return loadStock(); }); });
+}
+function saveStock(it) {
+  const row = stockRowFromDraft(S.drafts['sd' + it.id] || it);
+  if (!row.name) { showToast('نام کالا خالی نباشد.'); return; }
+  guard(function () { return sb.from('stock_items').update(row).eq('id', it.id).select('id').then(ok).then(function (r) { if (!r.data || !r.data.length) throw new Error('not allowed'); delete S.drafts['sd' + it.id]; S.open['se' + it.id] = false; showToast('ذخیره شد.'); return loadStock(); }); });
+}
+function deleteStock(it) {
+  guard(function () { return sb.from('stock_items').delete().eq('id', it.id).select('id').then(ok).then(function (r) { if (!r.data || !r.data.length) throw new Error('not allowed'); showToast('حذف شد.'); return loadStock(); }); });
+}
+function stockField(id, label, val, on, extra) {
+  return h('div', { class: 'field' }, h('label', { for: id }, label), h('input', Object.assign({ id: id, type: 'text', autocomplete: 'off', value: val == null ? '' : String(val), oninput: function (e) { on(e.target.value); } }, extra || {})));
+}
+function stockView() {
+  const ed = canStock(), out = [];
+  const q = normHead(S.drafts.sq || '');
+  const list = S.stock.filter(function (x) { return !q || normHead(x.name + x.code + x.location + x.note).indexOf(q) > -1; });
+  out.push(h('section', { class: 'card' }, h('h3', null, 'انبار' + (S.stock.length ? ' (' + fa(S.stock.length) + ' قلم)' : '')),
+    h('p', { class: 'meta' }, ed ? 'شما انباردار هستید: موجودی را دستی یا با فایل اکسل وارد و ویرایش کنید.' : 'موجودی انبار را می‌بینید. ویرایش و ورود فایل فقط برای فردی با عنوان «انباردار» (و مالک) است.'),
+    h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn small', onclick: function () { exportStock('xlsx'); } }, 'خروجی اکسل'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { exportStock('csv'); } }, 'خروجی CSV'),
+      ed ? h('label', { class: 'btn small', for: 'stock-file' }, icon('plus'), 'ورود از اکسل / CSV') : null,
+      ed ? h('input', { id: 'stock-file', type: 'file', accept: '.xlsx,.csv,.txt', hidden: true, onchange: function (e) { const f = e.target.files && e.target.files[0]; e.target.value = ''; pickStockFile(f); } }) : null),
+    ed ? h('p', { class: 'meta' }, 'ستون‌های فایل: کد، نام کالا، واحد، موجودی، محل، توضیح (ردیف اول عنوان ستون‌هاست). برای دیدن قالب، یک‌بار «خروجی اکسل» بگیرید.') : null));
+  const im = S.stockImport;
+  if (ed && im) {
+    out.push(h('section', { class: 'card form' }, h('h3', null, 'ورود از فایل «' + im.name + '»'),
+      h('p', null, fa(im.items.length) + ' ردیف آماده است' + (im.skipped ? ' (' + fa(im.skipped) + ' ردیف بدون نام نادیده گرفته شد)' : '') + '. نمونه: ' + im.items.slice(0, 3).map(function (x) { return x.name + ' ×' + fa(x.qty); }).join('، ')),
+      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'imode', checked: im.mode === 'merge', onchange: function () { im.mode = 'merge'; render(); } }), ' به‌روزرسانی: ردیفی که کد (یا نام) یکسان دارد به‌روز و بقیه اضافه می‌شوند'),
+      h('label', { class: 'check' }, h('input', { type: 'radio', name: 'imode', checked: im.mode === 'replace', onchange: function () { im.mode = 'replace'; render(); } }), ' جایگزینی: کل انبار فعلی پاک و با این فایل عوض می‌شود'),
+      h('div', { class: 'row2' },
+        im.mode === 'replace'
+          ? (S.armed === 'stockreplace' ? h('button', { type: 'button', class: 'btn small reject', onclick: function () { arm('stockreplace', runStockImport); } }, 'تأیید پاک‌کردن و جایگزینی') : h('button', { type: 'button', class: 'btn small primary', onclick: function () { arm('stockreplace', runStockImport); } }, 'ورود و جایگزینی'))
+          : h('button', { type: 'button', class: 'btn small primary', disabled: !!S.busy.stockimp, onclick: runStockImport }, 'ورود به انبار'),
+        h('button', { type: 'button', class: 'btn small', onclick: function () { S.stockImport = null; render(); } }, 'انصراف'))));
+  }
+  if (ed) {
+    const d = S.drafts.sadd || (S.drafts.sadd = {});
+    out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addStock(); } }, h('h3', null, 'کالای تازه'),
+      stockField('sa-name', 'نام کالا', d.name, function (v) { d.name = v; }, { maxlength: '120' }),
+      h('div', { class: 'row2' },
+        stockField('sa-code', 'کد', d.code, function (v) { d.code = v; }, { maxlength: '40' }),
+        stockField('sa-qty', 'موجودی', d.qty, function (v) { d.qty = v; }, { inputmode: 'decimal', class: 'ltr' }),
+        stockField('sa-unit', 'واحد (عدد، متر، ورق…)', d.unit, function (v) { d.unit = v; }, { maxlength: '20' })),
+      stockField('sa-loc', 'محل نگهداری', d.location, function (v) { d.location = v; }, { maxlength: '60' }),
+      stockField('sa-note', 'توضیح', d.note, function (v) { d.note = v; }, { maxlength: '300' }),
+      h('div', null, h('button', { type: 'submit', class: 'btn primary' }, icon('plus'), 'افزودن به انبار'))));
+  }
+  out.push(h('section', { class: 'card' },
+    h('div', { class: 'field' }, h('label', { for: 'stock-q' }, 'جستجو در انبار'), h('input', { id: 'stock-q', type: 'search', autocomplete: 'off', value: S.drafts.sq || '', oninput: function (e) { S.drafts.sq = e.target.value; render(); } })),
+    !S.sLoaded ? h('p', { class: 'meta' }, 'در حال بارگذاری…')
+      : S.stockErr ? h('p', { class: 'meta' }, 'خواندن انبار ممکن نشد. schema.sql را دوباره اجرا کنید.')
+      : !list.length ? h('p', { class: 'meta' }, S.stock.length ? 'چیزی پیدا نشد.' : 'انبار خالی است.')
+      : list.slice(0, 200).map(function (it) {
+          const open = ed && S.open['se' + it.id];
+          const head = h('div', { class: 'reqhead' }, h('strong', null, it.name), h('span', { class: 'pill ' + (it.qty > 0 ? 'ok' : 'no') }, fa(it.qty) + (it.unit ? ' ' + it.unit : '')),
+            it.code ? h('span', { class: 'meta' }, 'کد ' + it.code) : null);
+          const info = [it.location ? 'محل: ' + it.location : '', it.note].filter(Boolean).join(' · ');
+          const kids = [head, info ? h('p', { class: 'meta' }, info) : null];
+          if (ed) {
+            kids.push(h('div', { class: 'row2' }, h('button', { type: 'button', class: 'btn small', onclick: function () { S.open['se' + it.id] = !open; if (!open) S.drafts['sd' + it.id] = { code: it.code, name: it.name, unit: it.unit, qty: it.qty, location: it.location, note: it.note }; render(); } }, open ? 'بستن' : 'ویرایش'),
+              delButton('std' + it.id, 'حذف کالا', function () { deleteStock(it); })));
+            if (open) {
+              const d = S.drafts['sd' + it.id] || (S.drafts['sd' + it.id] = {});
+              kids.push(h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); saveStock(it); } },
+                stockField('se-n' + it.id, 'نام کالا', d.name, function (v) { d.name = v; }, { maxlength: '120' }),
+                h('div', { class: 'row2' }, stockField('se-c' + it.id, 'کد', d.code, function (v) { d.code = v; }), stockField('se-q' + it.id, 'موجودی', d.qty, function (v) { d.qty = v; }, { inputmode: 'decimal', class: 'ltr' }), stockField('se-u' + it.id, 'واحد', d.unit, function (v) { d.unit = v; })),
+                stockField('se-l' + it.id, 'محل', d.location, function (v) { d.location = v; }), stockField('se-t' + it.id, 'توضیح', d.note, function (v) { d.note = v; }),
+                h('div', null, h('button', { type: 'submit', class: 'btn primary small' }, 'ذخیره'))));
+            }
+          }
+          return h('div', { class: 'detail' }, kids);
+        }),
+    list.length > 200 ? h('p', { class: 'meta' }, 'فقط ۲۰۰ مورد اول نشان داده شد؛ جستجو کنید.') : null));
+  return out;
+}
 /* ---- requests: repair tool / buy tool / needed material ---- */
-const REQ_KINDS = { repair: 'تعمیر ابزار', tool: 'خرید ابزار', material: 'متریال مورد نیاز' };
+const REQ_KINDS = { repair: 'تعمیر ابزار', tool: 'خرید ابزار', material: 'مواد مصرفی', hardware: 'یراق‌ها' };
 const REQ_ST = { pending: 'در انتظار پاسخ', accepted: 'پذیرفته شد', rejected: 'رد شد', done: 'انجام شد' };
 const REQ_CLS = { pending: 'rev', accepted: 'wip', rejected: 'no', done: 'ok' };
 const mapReq = (x) => ({ id: x.id, kind: REQ_KINDS[x.kind] ? x.kind : 'tool', title: String(x.title || ''), note: String(x.note || ''), requesterId: x.requester_id, recipientId: x.recipient_id,
-  blocksTaskId: x.blocks_task_id || '', status: REQ_ST[x.status] ? x.status : 'pending', rejectNote: String(x.reject_note || ''), taskId: x.task_id || '', createdAt: ms(x.created_at) || 0 });
+  blocksTaskId: x.blocks_task_id || '', projectId: x.project_id || '', status: REQ_ST[x.status] ? x.status : 'pending', rejectNote: String(x.reject_note || ''), taskId: x.task_id || '', createdAt: ms(x.created_at) || 0 });
 let loadingReqs = false, againReqs = false;
 function loadRequests() {
   if (!sb || !S.me) return Promise.resolve();
@@ -1593,22 +1945,23 @@ function loadRequests() {
 }
 function openTasksOfMe() { return S.tasks.filter(function (t) { return S.me && t.memberId === S.me.id && t.status !== 'approved'; }); }
 function insertRequest(row) {
-  return sb.from('requests').insert({ kind: row.kind, title: row.title, note: row.note, requester_id: S.me.id, recipient_id: row.recipientId, blocks_task_id: row.blocksTaskId || null }).then(ok);
+  return sb.from('requests').insert({ kind: row.kind, title: row.title, note: row.note, requester_id: S.me.id, recipient_id: row.recipientId, blocks_task_id: row.blocksTaskId || null, project_id: row.projectId || null }).then(ok);
 }
 function sendRequest() {
   const d = S.drafts.rq || {};
   const title = (d.title || '').trim(), to = d.to || '';
   if (!title) { showToast('عنوان درخواست را بنویسید.'); return; }
   if (!to) { showToast('مشخص کنید درخواست برای چه کسی است.'); return; }
-  const row = { kind: REQ_KINDS[d.kind] ? d.kind : 'repair', title: title.slice(0, 120), note: (d.note || '').trim().slice(0, 500), recipientId: to, blocksTaskId: d.blocks || '' };
+  const row = { kind: REQ_KINDS[d.kind] ? d.kind : 'repair', title: title.slice(0, 120), note: (d.note || '').trim().slice(0, 500), recipientId: to, blocksTaskId: d.blocks || '', projectId: d.kind === 'hardware' ? (d.project || '') : '' };
+  if (row.kind === 'hardware' && !row.projectId) { showToast('یراق برای کدام پروژه است؟ پروژه را انتخاب کنید.'); return; }
   if (S.busy.rq) return; S.busy.rq = true;
   guard(function () {
-    return insertRequest(row).then(function () { S.drafts.rq = { kind: row.kind, title: '', note: '', blocks: '', to: to }; showToast('درخواست فرستاده شد.'); return loadRequests(); });
+    return insertRequest(row).then(function () { S.drafts.rq = { kind: row.kind, title: '', note: '', blocks: '', to: to, project: '' }; showToast('درخواست فرستاده شد.'); return loadRequests(); });
   }).then(function () { S.busy.rq = false; });
 }
 function repeatRequest(q) {
   const still = S.tasks.some(function (t) { return t.id === q.blocksTaskId && t.status !== 'approved'; });
-  guard(function () { return insertRequest({ kind: q.kind, title: q.title, note: q.note, recipientId: q.recipientId, blocksTaskId: still ? q.blocksTaskId : '' }).then(function () { showToast('دوباره فرستاده شد.'); return loadRequests(); }); });
+  guard(function () { return insertRequest({ kind: q.kind, title: q.title, note: q.note, recipientId: q.recipientId, blocksTaskId: still ? q.blocksTaskId : '', projectId: S.boards.some(function (b) { return b.id === q.projectId; }) ? q.projectId : '' }).then(function () { showToast('دوباره فرستاده شد.'); return loadRequests(); }); });
 }
 function deleteRequest(q) {
   guard(function () { return sb.from('requests').delete().eq('id', q.id).select('id').then(ok).then(function (r) { if (!r.data || !r.data.length) throw new Error('not allowed'); showToast('درخواست پاک شد.'); return loadRequests(); }); });
@@ -1627,6 +1980,7 @@ function reqCard(q, mode) {
   const bt = q.blocksTaskId ? S.tasks.filter(function (t) { return t.id === q.blocksTaskId; })[0] : null;
   const kids = [h('div', { class: 'reqhead' }, h('strong', null, q.title), h('span', { class: 'pill' }, REQ_KINDS[q.kind]), h('span', { class: 'pill ' + REQ_CLS[q.status] }, REQ_ST[q.status]))];
   kids.push(h('p', { class: 'meta' }, 'از ' + nameOf(q.requesterId) + ' به ' + nameOf(q.recipientId) + ' · ' + ago(q.createdAt)));
+  if (q.projectId) { const pb = S.boards.filter(function (b) { return b.id === q.projectId; })[0]; kids.push(h('p', { class: 'meta' }, 'پروژه: ' + (pb ? pb.name : 'نامشخص'))); }
   if (q.blocksTaskId) kids.push(h('p', { class: 'meta' }, bt ? 'جلوی انجام «' + bt.title + '» را می‌گیرد' : 'جلوی انجام یک وظیفه را می‌گیرد'));
   if (q.note) kids.push(h('p', null, q.note));
   if (q.status === 'rejected' && q.rejectNote) kids.push(h('p', { class: 'meta' }, 'دلیل رد: ' + q.rejectNote));
@@ -1649,15 +2003,25 @@ function requestsView() {
   const me = S.me.id;
   const d = S.drafts.rq || (S.drafts.rq = { kind: 'repair', title: '', note: '', blocks: '', to: '' });
   const people = orgPeople().filter(function (p) { return p.id !== me; });
-  const mine = S.reqs.filter(function (q) { return q.requesterId === me; });
+  const rk = function (q) { return q.status === 'pending' ? 0 : q.status === 'accepted' ? 1 : 2; };
+  const mine = S.reqs.filter(function (q) { return q.requesterId === me; }).sort(function (x, y) { return rk(x) - rk(y) || y.createdAt - x.createdAt; });
   const inbox = S.reqs.filter(function (q) { return q.recipientId === me; })
     .sort(function (a, b) { return (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.createdAt - a.createdAt; });
-  const others = S.reqs.filter(function (q) { return q.requesterId !== me && q.recipientId !== me; });
+  const others = S.reqs.filter(function (q) { return q.requesterId !== me && q.recipientId !== me; }).sort(function (x, y) { return rk(x) - rk(y) || y.createdAt - x.createdAt; });
   const out = [];
+  out.push(h('section', { class: 'card' }, h('h3', null, 'درخواست‌هایی که از من خواسته‌اند' + (inbox.length ? ' (' + fa(inbox.length) + ')' : '')),
+    inbox.length ? inbox.map(function (q) { return reqCard(q, 'inbox'); }) : h('p', { class: 'meta' }, 'درخواستی برای شما نیست.'),
+    inbox.some(function (q) { return q.status === 'pending'; }) ? h('p', { class: 'meta' }, 'با «قبول می‌کنم»، درخواست به‌صورت یک وظیفه به فهرست کارهای شما اضافه می‌شود.') : null));
+  out.push(h('section', { class: 'card' }, h('h3', null, 'تاریخچهٔ درخواست‌های من'),
+    mine.length ? mine.map(function (q) { return reqCard(q, 'mine'); }) : h('p', { class: 'meta' }, 'هنوز درخواستی نفرستاده‌اید.')));
+  if (others.length) out.push(h('section', { class: 'card' }, h('h3', null, 'درخواست‌های زیردستان (فقط نمایش)'), others.map(function (q) { return reqCard(q, 'view'); })));
   out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); sendRequest(); } },
     h('h3', null, 'درخواست تازه'),
     h('div', { class: 'field' }, h('label', { for: 'rq-kind' }, 'نوع درخواست'),
-      h('select', { id: 'rq-kind', onchange: function (e) { d.kind = e.target.value; } }, Object.keys(REQ_KINDS).map(function (k) { return h('option', { value: k, selected: d.kind === k }, REQ_KINDS[k]); }))),
+      h('select', { id: 'rq-kind', onchange: function (e) { d.kind = e.target.value; render(); } }, Object.keys(REQ_KINDS).map(function (k) { return h('option', { value: k, selected: d.kind === k }, REQ_KINDS[k]); }))),
+    d.kind === 'hardware' ? h('div', { class: 'field' }, h('label', { for: 'rq-proj' }, 'یراق برای کدام پروژه است؟'),
+      h('select', { id: 'rq-proj', onchange: function (e) { d.project = e.target.value; } },
+        [h('option', { value: '', selected: !d.project }, S.boards.length ? 'انتخاب کنید…' : 'پروژه‌ای در دسترس نیست')].concat(S.boards.map(function (b) { return h('option', { value: b.id, selected: d.project === b.id }, b.name); })))) : null,
     h('div', { class: 'field' }, h('label', { for: 'rq-title' }, 'چه چیزی لازم است؟'),
       h('input', { id: 'rq-title', type: 'text', maxlength: '120', autocomplete: 'off', value: d.title || '', oninput: function (e) { d.title = e.target.value; } })),
     h('div', { class: 'field' }, h('label', { for: 'rq-note' }, 'توضیح (اختیاری)'),
@@ -1669,12 +2033,6 @@ function requestsView() {
       h('select', { id: 'rq-to', onchange: function (e) { d.to = e.target.value; } },
         [h('option', { value: '', selected: !d.to }, 'انتخاب کنید…')].concat(people.map(function (p) { return h('option', { value: p.id, selected: d.to === p.id }, p.name + (p.title ? ' (' + p.title + ')' : '')); })))),
     h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: !!S.busy.rq }, icon('plus'), 'فرستادن درخواست'))));
-  out.push(h('section', { class: 'card' }, h('h3', null, 'درخواست‌هایی که از من خواسته‌اند' + (inbox.length ? ' (' + fa(inbox.length) + ')' : '')),
-    inbox.length ? inbox.map(function (q) { return reqCard(q, 'inbox'); }) : h('p', { class: 'meta' }, 'درخواستی برای شما نیست.'),
-    inbox.some(function (q) { return q.status === 'pending'; }) ? h('p', { class: 'meta' }, 'با «قبول می‌کنم»، درخواست به‌صورت یک وظیفه به فهرست کارهای شما اضافه می‌شود.') : null));
-  out.push(h('section', { class: 'card' }, h('h3', null, 'تاریخچهٔ درخواست‌های من'),
-    mine.length ? mine.map(function (q) { return reqCard(q, 'mine'); }) : h('p', { class: 'meta' }, 'هنوز درخواستی نفرستاده‌اید.')));
-  if (others.length) out.push(h('section', { class: 'card' }, h('h3', null, 'درخواست‌های زیردستان (فقط نمایش)'), others.map(function (q) { return reqCard(q, 'view'); })));
   return out;
 }
 function loadBoards() {
@@ -1780,15 +2138,22 @@ function saveDeps(b, t) {
 }
 
 /* Grasshopper-style node canvas: nodes with input/output ports, bezier wires, draggable nodes. Flow runs right → left. */
+function readDir() { try { const v = localStorage.getItem('karrah-dir'); return v === 'v' || v === 'h' ? v : ''; } catch (e) { return ''; } }
+/* default: portrait screens (phones, tablets held upright) → vertical; landscape screens (laptop, desktop, phone turned sideways) → horizontal. A click on the toggle is remembered on this device. */
+function isVert() { if (S.dirPref == null) S.dirPref = readDir(); return S.dirPref === 'v' ? true : S.dirPref === 'h' ? false : window.innerHeight > window.innerWidth; }
+(function () { let t = null, last = window.innerHeight > window.innerWidth; window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(function () { const v = window.innerHeight > window.innerWidth; if (v !== last) { last = v; if (!S.dirPref && S.me) render(); } }, 250); }); })();
+function flipDir() { S.dirPref = isVert() ? 'h' : 'v'; try { localStorage.setItem('karrah-dir', S.dirPref); } catch (e) {} render(); }
 function nodeCanvas(key, nodes, edges, opts) {
   opts = opts || {};
-  const BW = 158, BH = 68, GX = 76, RH = BH + 16, PAD = 14;
+  const vert = isVert();
+  const BW = 158, BH = 68, GX = 76, GY = 46, CW = BW + 16, RH = BH + 16, PAD = 14;
+  const pk = function (id) { return key + id + (vert ? '|v' : ''); };
   let maxL = 0, maxR = 0; nodes.forEach(function (n) { maxL = Math.max(maxL, n.level); maxR = Math.max(maxR, n.row); });
-  const W = (maxL + 1) * (BW + GX) - GX + PAD * 2, H = Math.round(maxR * RH) + BH + PAD * 2;
+  const W = vert ? Math.round(maxR * CW) + BW + PAD * 2 : (maxL + 1) * (BW + GX) - GX + PAD * 2, H = vert ? (maxL + 1) * (BH + GY) - GY + PAD * 2 : Math.round(maxR * RH) + BH + PAD * 2;
   const pos = {};
   nodes.forEach(function (n) {
-    const sv = opts.viewOnly ? null : S.npos[key + n.id];
-    pos[n.id] = sv ? { x: Math.min(Math.max(0, sv.x), W - BW), y: Math.min(Math.max(0, sv.y), H - BH) } : { x: W - PAD - BW - n.level * (BW + GX), y: PAD + Math.round(n.row * RH) };
+    const sv = opts.viewOnly ? null : S.npos[pk(n.id)];
+    pos[n.id] = sv ? { x: Math.min(Math.max(0, sv.x), W - BW), y: Math.min(Math.max(0, sv.y), H - BH) } : vert ? { x: W - PAD - BW - Math.round(n.row * CW), y: PAD + n.level * (BH + GY) } : { x: W - PAD - BW - n.level * (BW + GX), y: PAD + Math.round(n.row * RH) };
   });
   const NS = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('width', W); svg.setAttribute('height', H);
@@ -1806,8 +2171,10 @@ function nodeCanvas(key, nodes, edges, opts) {
     wires.push({ a: e.a, b: e.b, el: el, hit: hit });
   });
   function draw(w) {
-    const a = pos[w.a], b = pos[w.b], xa = a.x, ya = a.y + BH / 2, xb = b.x + BW, yb = b.y + BH / 2, d = Math.max(46, Math.abs(xa - xb) / 2);
-    const dd = 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (xb + d) + ' ' + yb + ' ' + xb + ' ' + yb;
+    const a = pos[w.a], b = pos[w.b];
+    const xa = vert ? a.x + BW / 2 : a.x, ya = vert ? a.y + BH : a.y + BH / 2, xb = vert ? b.x + BW / 2 : b.x + BW, yb = vert ? b.y : b.y + BH / 2;
+    const d = vert ? Math.max(30, Math.abs(ya - yb) / 2) : Math.max(46, Math.abs(xa - xb) / 2);
+    const dd = vert ? 'M' + xa + ' ' + ya + ' C' + xa + ' ' + (ya + d) + ' ' + xb + ' ' + (yb - d) + ' ' + xb + ' ' + yb : 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (xb + d) + ' ' + yb + ' ' + xb + ' ' + yb;
     w.el.setAttribute('d', dd); if (w.hit) w.hit.setAttribute('d', dd);
     if (sel === w && delBtn) { delBtn.style.left = ((xa + xb) / 2 - 12) + 'px'; delBtn.style.top = ((ya + yb) / 2 - 12) + 'px'; }
   }
@@ -1839,18 +2206,18 @@ function nodeCanvas(key, nodes, edges, opts) {
       els.forEach(function (x) { x.classList.remove('drop'); });
       if (o) {
         /* dropped on another box: right of its centre → joins its right side; left of it, or on it (default) → joins its left side */
-        const right = pos[n.id].x + BW / 2 > pos[o].x + BW / 2 + 10;
-        pos[n.id] = { x: d0.sx, y: d0.sy }; el.style.left = d0.sx + 'px'; el.style.top = d0.sy + 'px'; delete S.npos[key + n.id];
+        const right = vert ? pos[n.id].y + BH / 2 < pos[o].y + BH / 2 - 10 : pos[n.id].x + BW / 2 > pos[o].x + BW / 2 + 10;
+        pos[n.id] = { x: d0.sx, y: d0.sy }; el.style.left = d0.sx + 'px'; el.style.top = d0.sy + 'px'; delete S.npos[pk(n.id)];
         wires.forEach(function (w) { if (w.a === n.id || w.b === n.id) draw(w); });
         if (right) opts.onConnect(n.id, o, null); else opts.onConnect(o, n.id, null);
         return;
       }
-      S.npos[key + n.id] = { x: pos[n.id].x, y: pos[n.id].y };
+      S.npos[pk(n.id)] = { x: pos[n.id].x, y: pos[n.id].y };
     };
     head.addEventListener('pointerup', end); head.addEventListener('pointercancel', end);
     return el;
   });
-  const cv = h('div', { class: 'gh' + (opts.onConnect ? ' wiring' : ''), style: 'width:' + W + 'px;height:' + H + 'px' }, els);
+  const cv = h('div', { class: 'gh' + (opts.onConnect ? ' wiring' : '') + (vert ? ' vert' : ''), style: 'width:' + W + 'px;height:' + H + 'px' }, els);
   cv.insertBefore(svg, cv.firstChild);
   if (opts.allowDisconnect) {
     delBtn = h('button', { type: 'button', class: 'wdel', title: 'قطع اتصال', hidden: true, onclick: function () {
@@ -1874,8 +2241,8 @@ function nodeCanvas(key, nodes, edges, opts) {
       let tgt = null;
       const move = function (e) {
         const r = rect(), px = e.clientX - r.left, py = e.clientY - r.top;
-        const f = pos[from], xa = f.x, ya = f.y + BH / 2, d = Math.max(46, Math.abs(xa - px) / 2);
-        prev.setAttribute('d', mode === 'out' ? 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (px + d) + ' ' + py + ' ' + px + ' ' + py
+        const f = pos[from], xa = vert ? f.x + BW / 2 : f.x, ya = vert ? f.y + BH : f.y + BH / 2, d = vert ? Math.max(30, Math.abs(py - ya) / 2) : Math.max(46, Math.abs(xa - px) / 2);
+        prev.setAttribute('d', vert ? 'M' + xa + ' ' + ya + ' C' + xa + ' ' + (ya + d) + ' ' + px + ' ' + (py - d) + ' ' + px + ' ' + py
           : 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (px + d) + ' ' + py + ' ' + px + ' ' + py);
         const t = nodeAt(e.clientX, e.clientY);
         if (t !== tgt) { els.forEach(function (x) { x.classList.toggle('drop', x.getAttribute('data-id') === t && t !== from && t !== nid); }); tgt = t; }
@@ -1897,10 +2264,36 @@ function nodeCanvas(key, nodes, edges, opts) {
       el.querySelector('.pin').addEventListener('pointerdown', function (ev) { startWire(ev, 'in', id); });
     });
   }
-  if (opts.viewOnly) return h('div', null, h('div', { class: 'ghwrap view' }, cv));
+  let lassoDown = null;
+  if (opts.onLasso) {
+    lassoDown = function (ev) {
+      if (ev.target !== cv && ev.target !== svg && ev.target !== cv.parentNode) return;
+      if (ev.pointerType === 'touch' || (ev.button != null && ev.button > 0)) return;
+      const r0 = cv.getBoundingClientRect(), x0 = ev.clientX - r0.left, y0 = ev.clientY - r0.top;
+      const box = h('div', { class: 'lasso' }); cv.appendChild(box); let on = false;
+      const mv = function (e) {
+        const x1 = e.clientX - r0.left, y1 = e.clientY - r0.top;
+        if (!on && Math.hypot(x1 - x0, y1 - y0) < 6) return; on = true;
+        box.style.left = Math.min(x0, x1) + 'px'; box.style.top = Math.min(y0, y1) + 'px'; box.style.width = Math.abs(x1 - x0) + 'px'; box.style.height = Math.abs(y1 - y0) + 'px';
+      };
+      const up = function (e) {
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        box.remove(); if (!on) return;
+        const x1 = e.clientX - r0.left, y1 = e.clientY - r0.top, L = Math.min(x0, x1), R = Math.max(x0, x1), T = Math.min(y0, y1), B = Math.max(y0, y1);
+        const ids = nodes.filter(function (n) { const q = pos[n.id]; return q.x < R && q.x + BW > L && q.y < B && q.y + BH > T; }).map(function (n) { return n.id; });
+        opts.onLasso(ids, e.shiftKey || e.ctrlKey || e.metaKey);
+      };
+      document.addEventListener('pointermove', mv); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+      ev.preventDefault();
+    };
+  }
+  const dirBtn = h('button', { type: 'button', class: 'btn small', onclick: flipDir }, vert ? 'نمایش افقی' : 'نمایش عمودی');
+  if (opts.viewOnly) return h('div', null, h('div', { class: 'row2' }, dirBtn), h('div', { class: 'ghwrap view' }, cv));
   const moved = Object.keys(S.npos).some(function (k) { return k.indexOf(key) === 0; });
-  return h('div', null, h('div', { class: 'ghwrap' }, cv),
-    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید.' + (opts.onConnect ? ' اگر کادری را روی کادر دیگر رها کنید، اگر سمت راستِ آن رها شود به سمت راستش وصل می‌شود، و اگر سمت چپِ آن یا روی خودش رها شود به سمت چپش.' : '') + (opts.hint ? ' ' + opts.hint : '') + ' ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
+  const wrapEl = h('div', { class: 'ghwrap' }, cv);
+  if (lassoDown) wrapEl.addEventListener('pointerdown', lassoDown);
+  return h('div', null, h('div', { class: 'row2' }, dirBtn), wrapEl,
+    h('p', { class: 'meta' }, 'کادرها را از نوار بالایشان بکشید و جابه‌جا کنید.' + (opts.onLasso ? ' برای گروه‌بندی: روی جای خالی بکشید تا کادری دور چند نفر رسم شود، بعد «تشکیل گروه» را بزنید.' : '') + (opts.onConnect ? (vert ? ' اگر کادری را روی کادر دیگر رها کنید، اگر بالای آن رها شود بالادستِ آن می‌شود، و اگر پایین آن یا روی خودش رها شود زیر آن وصل می‌شود.' : ' اگر کادری را روی کادر دیگر رها کنید، اگر سمت راستِ آن رها شود به سمت راستش وصل می‌شود، و اگر سمت چپِ آن یا روی خودش رها شود به سمت چپش.') : '') + (opts.hint ? ' ' + opts.hint : '') + ' ', h('button', { type: 'button', class: 'linkbtn', onclick: function () { Object.keys(S.npos).forEach(function (k) { if (k.indexOf(key) === 0) delete S.npos[k]; }); render(); } }, moved ? 'چینش اولیه' : '')));
 }
 function flowChart(b, an, viewOnly) {
   const lvl = {}, busy = {}, row = {};
@@ -2005,7 +2398,7 @@ function boardCard(b) {
       h('strong', null, 'کار تازه برای این پروژه'),
       h('div', { class: 'field' }, h('label', { for: 'ptm-' + b.id }, 'برای چه کسی؟'),
         h('select', { id: 'ptm-' + b.id, onchange: function (e) { (S.drafts['pt' + b.id] = S.drafts['pt' + b.id] || { needs: {} }).member = e.target.value; } },
-          S.users.map(function (u) { return h('option', { value: u.id, selected: (d.member || S.me.id) === u.id }, u.name + (u.id === S.me.id ? ' (خودم)' : '')); }))),
+          S.users.filter(function (u) { return controls(u.id); }).map(function (u) { return h('option', { value: u.id, selected: (d.member || S.me.id) === u.id }, u.name + (u.id === S.me.id ? ' (خودم)' : '')); }))),
       h('div', { class: 'field' }, h('label', { for: 'ptt-' + b.id }, 'عنوان کار'),
         h('input', { id: 'ptt-' + b.id, type: 'text', autocomplete: 'off', value: d.title || '', oninput: function (e) { (S.drafts['pt' + b.id] = S.drafts['pt' + b.id] || { needs: {} }).title = e.target.value; } })),
       h('div', { class: 'field' }, h('label', { for: 'ptd-' + b.id }, 'زمان تخمینی (روز)'),
@@ -2045,6 +2438,12 @@ function boardCard(b) {
 function projectsView() {
   const out = [h('section', { class: 'sec' }, h('h2', null, 'پروژه‌ها'),
     h('p', { class: 'meta' }, 'کارهای هر پروژه را با پیش‌نیاز و زمان تخمینی ثبت کنید؛ برنامه خودش نشان می‌دهد کدام کار جلوی پایان پروژه را گرفته (نقاط حیاتی).'))];
+  if (!S.bLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
+  else if (!S.boards.length) out.push(h('div', { class: 'empty' }, h('p', null, 'هنوز پروژه‌ای تعریف نشده است.')));
+  else {
+    const fin = function (b) { const an = analyze(b); return an.total > 0 && an.doneCount === an.total ? 1 : 0; };
+    S.boards.map(function (b, i) { return { b: b, i: i }; }).sort(function (x, y) { return fin(x.b) - fin(y.b) || x.i - y.i; }).forEach(function (x) { out.push(boardCard(x.b)); });
+  }
   if (isManager()) out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addProject(); } },
     h('h3', null, 'پروژهٔ تازه'),
     h('div', { class: 'field' }, h('label', { for: 'pj-name' }, 'نام پروژه'),
@@ -2052,9 +2451,7 @@ function projectsView() {
     h('div', { class: 'field' }, h('label', { for: 'pj-note' }, 'توضیح (اختیاری)'),
       h('input', { id: 'pj-note', type: 'text', maxlength: '500', autocomplete: 'off', value: S.drafts.pjd || '', oninput: function (e) { S.drafts.pjd = e.target.value; } })),
     h('div', null, h('button', { type: 'submit', class: 'btn primary' }, icon('plus'), 'ساخت پروژه'))));
-  if (!S.bLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-  else if (!S.boards.length) out.push(h('div', { class: 'empty' }, h('p', null, 'هنوز پروژه‌ای تعریف نشده است.')));
-  else S.boards.forEach(function (b) { out.push(boardCard(b)); });
+
   return out;
 }
 
@@ -2095,7 +2492,8 @@ function chartView() {
     const ks = kids(p.id).filter(function (c) { return !seen[c.id]; });
     const self = S.me && p.id === S.me.id;
     const label = p.title || (p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو');
-    const node = { id: p.id, level: lv, row: 0, title: p.name + (self ? ' (شما)' : ''), head: label, sub: p.title ? (p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو') : '', cls: (p.role === 'manager' ? 'mgr' : 'f-ok') + (self ? ' me' : '') };
+    const gp = groupOf(p.id), gi = gp ? S.groups.indexOf(gp) : -1;
+    const node = { id: p.id, level: lv, row: 0, title: p.name + (self ? ' (شما)' : ''), head: label, sub: (p.title ? (p.isOwner ? 'مالک' : p.role === 'manager' ? 'مسئول' : 'عضو') : '') + (gp ? (p.title ? ' · ' : '') + 'گروه ' + gp.name : ''), cls: (p.role === 'manager' ? 'mgr' : 'f-ok') + (self ? ' me' : '') + (gi > -1 ? ' g' + (gi % 6) : '') + (S.grpSel[p.id] ? ' picked' : '') };
     nodes.push(node); if (parent) edges.push({ a: parent, b: p.id });
     if (!ks.length) node.row = next++;
     else { const rs = ks.map(function (c) { return walk(c, lv + 1, p.id).row; }); node.row = (Math.min.apply(null, rs) + Math.max.apply(null, rs)) / 2; }
@@ -2106,6 +2504,7 @@ function chartView() {
   return [h('section', { class: 'sec' }, h('h2', null, 'ساختار سازمانی'),
     h('p', { class: 'meta' }, 'مالک سمت راست است و زیرمجموعه‌ها به سمت چپ باز می‌شوند؛ هر سیم یعنی «زیر نظر». کادرها را می‌توانید بکشید و جابه‌جا کنید.'),
     ppl.length ? nodeCanvas('org:', nodes, edges, !isOwnerMe() ? {} : {
+      onLasso: function (ids, add) { if (!add) S.grpSel = {}; ids.forEach(function (i) { S.grpSel[i] = true; }); render(); },
       hint: 'مالک می‌تواند سرِ سیم هر نفر را از دایرهٔ راستِ کادرش بگیرد و روی مسئولِ دیگری رها کند، یا از دایرهٔ چپِ مسئول بکشد و روی فرد رها کند تا زیر نظر او برود.',
       onConnect: function (a, c) {
         const p = S.users.filter(function (x) { return x.id === c; })[0], q = by[a];
@@ -2114,7 +2513,8 @@ function chartView() {
         if (p.isOwner) { showToast('مالک زیر نظر کسی نمی‌رود.'); return; }
         if (p.parentId === a) return;
         S.drafts['mv' + p.id] = a; movePerson(p); setTimeout(loadChat, 900);
-      } }) : h('p', { class: 'meta' }, 'در حال بارگذاری…'))];
+      } }) : h('p', { class: 'meta' }, 'در حال بارگذاری…')),
+    groupsPanel(ppl)];
 }
 
 /* ---------- member ---------- */
@@ -2190,10 +2590,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
@@ -2369,7 +2769,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -2380,14 +2780,14 @@ function unsubscribe() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -2401,6 +2801,9 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'title_requests' }, function () { loadTitleReqs(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { loadBoards(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { loadRequests(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { loadStock(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'org_groups' }, function () { loadGroups(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, function () { loadGroups(); })
     .subscribe(function (status) { S.live = status === 'SUBSCRIBED'; render(); });
   poll = setInterval(function () { if (!document.hidden || canSys()) refreshAll(); }, 20000);
 }
