@@ -82,6 +82,11 @@ button, input { font: inherit; color: inherit; }
 .pill { display: inline-flex; align-items: center; padding: 1px 10px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
 .pill.wip { background: var(--wip-bg); color: var(--wip-fg); }
 .pill.rev { background: var(--rev-bg); color: var(--rev-fg); }
+.pill.no { background: transparent; color: var(--danger); border: 1px solid var(--danger); }
+.seg button { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.seg button.dragging { position: relative; z-index: 5; opacity: .85; box-shadow: var(--shadow); background: var(--accent); color: var(--accent-ink); cursor: grabbing; pointer-events: none; }
+.seg button.dropat { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.reqhead { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .pill.ok { background: var(--done-soft); color: var(--done); }
 .pill.rej { background: var(--rej-bg); color: var(--rej-fg); }
 .pill.idle { background: var(--bg); color: var(--muted); border: 1px solid var(--line); }
@@ -240,7 +245,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -782,16 +787,75 @@ function header() {
 function reviewable(t) {
   return t.status === 'review' && !!personById(t.memberId) && canDecide(t);
 }
+function reqBadge() { return S.me ? S.reqs.filter(function (r) { return r.recipientId === S.me.id && r.status === 'pending'; }).length : 0; }
+function tabStoreKey() { return 'karrah-tabs-' + (S.me ? S.me.id : ''); }
+function readTabOrder() { try { const a = JSON.parse(localStorage.getItem(tabStoreKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+function writeTabOrder(a) { try { if (a && a.length) localStorage.setItem(tabStoreKey(), JSON.stringify(a)); else localStorage.removeItem(tabStoreKey()); } catch (e) {} }
+function orderTabs(tabs) {
+  if (!S.tabOrder) S.tabOrder = readTabOrder();
+  const pos = {}; S.tabOrder.forEach(function (id, i) { pos[id] = i; });
+  const known = tabs.filter(function (t) { return pos[t[0]] != null; }).sort(function (a, b) { return pos[a[0]] - pos[b[0]]; });
+  const rest = tabs.filter(function (t) { return pos[t[0]] == null; });
+  return known.concat(rest);
+}
+function tabDragStart(e, id) {
+  if (e.button > 0) return;
+  const btn = e.currentTarget, seg = btn.parentNode;
+  const st = { x0: e.clientX, y0: e.clientY, on: false, touch: e.pointerType === 'touch', hold: e.pointerType !== 'touch', target: null };
+  let timer = null;
+  if (st.touch) timer = setTimeout(function () { st.hold = true; try { navigator.vibrate(12); } catch (x) {} }, 350);
+  function ids() { return Array.prototype.map.call(seg.children, function (b) { return b.getAttribute('data-tab'); }); }
+  function stop(ev) { if (st.on || st.hold && st.touch) { if (ev.cancelable) ev.preventDefault(); } }
+  function move(ev) {
+    const dx = ev.clientX - st.x0, dy = ev.clientY - st.y0;
+    if (!st.on) {
+      if (Math.hypot(dx, dy) < 8) return;
+      if (!st.hold) { cleanup(false); return; }
+      st.on = true; S.tabDrag = true; btn.classList.add('dragging');
+    }
+    btn.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    st.target = null;
+    Array.prototype.forEach.call(seg.children, function (b) {
+      if (b === btn) return;
+      const r = b.getBoundingClientRect();
+      const hit = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top - 6 && ev.clientY <= r.bottom + 6;
+      if (hit) st.target = b.getAttribute('data-tab');
+      b.classList.toggle('dropat', hit);
+    });
+  }
+  function cleanup(commit) {
+    clearTimeout(timer);
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', cancel); window.removeEventListener('touchmove', stop);
+    if (st.on) {
+      S.tabSuppress = true; setTimeout(function () { S.tabSuppress = false; }, 80);
+      if (commit && st.target) {
+        const a = ids(), from = a.indexOf(id), to = a.indexOf(st.target);
+        if (from > -1 && to > -1) { a.splice(from, 1); a.splice(to, 0, id); S.tabOrder = a; writeTabOrder(a); }
+      }
+      btn.style.transform = ''; btn.classList.remove('dragging');
+      S.tabDrag = false; S.tabLater = false; render();
+    }
+  }
+  function up() { cleanup(true); }
+  function cancel() { cleanup(false); }
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', cancel); window.addEventListener('touchmove', stop, { passive: false });
+}
 function nav() {
-  const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal();
-  const tabs = mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها']] : [], [['chat', 'گفتگو'], ['chart', 'ساختار سازمانی']]);
-  return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها' }, tabs.map(function (t) {
+  const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها'], ['requests', 'درخواست‌ها'], ['chat', 'گفتگو'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها'], ['diagram', 'نمودار پروژه‌ها']] : [], [['requests', 'درخواست‌ها'], ['chat', 'گفتگو'], ['chart', 'ساختار سازمانی']]));
+  const custom = (S.tabOrder || []).length > 0;
+  return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
     if (t[0] === 'chat' && u) label += ' (' + fa(u) + ' جدید)';
-    return h('button', { type: 'button', 'aria-pressed': String(S.tab === t[0]), onclick: function () { S.tab = t[0]; render(); } }, label);
-  })));
+    if (t[0] === 'requests' && rb) label += ' (' + fa(rb) + ' منتظر پاسخ)';
+    return h('button', { type: 'button', 'data-tab': t[0], title: 'برای تغییر ترتیب نگه دارید و بکشید', 'aria-pressed': String(S.tab === t[0]),
+      onpointerdown: function (e) { tabDragStart(e, t[0]); },
+      onclick: function () { if (S.tabSuppress) return; S.tab = t[0]; render(); } }, label);
+  })), custom ? h('button', { type: 'button', class: 'btn small', onclick: function () { S.tabOrder = []; writeTabOrder([]); render(); } }, 'ترتیب اولیه') : null);
 }
 function statusLine() {
   if (S.failed) return h('div', { class: 'banner' }, 'خواندن داده‌ها ممکن نشد. صفحه را دوباره باز کنید. اگر ادامه داشت، اجرای schema.sql را در Supabase بررسی کنید.' + (S.failMsg ? ' (' + S.failMsg.slice(0, 140) + ')' : ''));
@@ -1491,6 +1555,128 @@ const mapBoard = (b) => ({
   deps: (b.deps || []).map(function (d) { return { taskId: d.task_id, needsId: d.needs_id }; })
 });
 let loadingBoards = false, againBoards = false;
+/* ---- requests: repair tool / buy tool / needed material ---- */
+const REQ_KINDS = { repair: 'تعمیر ابزار', tool: 'خرید ابزار', material: 'متریال مورد نیاز' };
+const REQ_ST = { pending: 'در انتظار پاسخ', accepted: 'پذیرفته شد', rejected: 'رد شد', done: 'انجام شد' };
+const REQ_CLS = { pending: 'rev', accepted: 'wip', rejected: 'no', done: 'ok' };
+const mapReq = (x) => ({ id: x.id, kind: REQ_KINDS[x.kind] ? x.kind : 'tool', title: String(x.title || ''), note: String(x.note || ''), requesterId: x.requester_id, recipientId: x.recipient_id,
+  blocksTaskId: x.blocks_task_id || '', status: REQ_ST[x.status] ? x.status : 'pending', rejectNote: String(x.reject_note || ''), taskId: x.task_id || '', createdAt: ms(x.created_at) || 0 });
+let loadingReqs = false, againReqs = false;
+function loadRequests() {
+  if (!sb || !S.me) return Promise.resolve();
+  if (loadingReqs) { againReqs = true; return Promise.resolve(); }
+  loadingReqs = true;
+  const uid = S.me.id;
+  return sb.from('requests').select('*').order('created_at', { ascending: false }).then(function (r) {
+    if (!S.me || S.me.id !== uid) return;
+    if (r.error) { if (!S.rLoaded) { S.rLoaded = true; render(); } return; }
+    const next = r.data.map(mapReq), prev = {};
+    S.reqs.forEach(function (q) { prev[q.id] = q.status; });
+    if (S.rLoaded) {
+      next.forEach(function (q) {
+        const was = prev[q.id], k = REQ_KINDS[q.kind] + ' «' + q.title + '»';
+        if (!was) { if (q.recipientId === uid && q.requesterId !== uid) alertUser('درخواست تازه از ' + nameOf(q.requesterId) + ': ' + k, 'rq-' + q.id); return; }
+        if (was === q.status) return;
+        if (q.requesterId === uid) {
+          if (q.status === 'accepted') alertUser(nameOf(q.recipientId) + ' درخواست ' + k + ' را پذیرفت.', 'rq-' + q.id);
+          else if (q.status === 'rejected') alertUser(nameOf(q.recipientId) + ' درخواست ' + k + ' را رد کرد' + (q.rejectNote ? ': ' + q.rejectNote : '.'), 'rq-' + q.id);
+          else if (q.status === 'done') alertUser('درخواست ' + k + ' انجام شد.', 'rq-' + q.id);
+        } else if (q.status === 'rejected' && q.recipientId !== uid && isManager()) {
+          alertUser(nameOf(q.recipientId) + ' درخواست ' + k + ' از ' + nameOf(q.requesterId) + ' را رد کرد' + (q.rejectNote ? ': ' + q.rejectNote : '.'), 'rq-' + q.id);
+        }
+      });
+    }
+    const changed = JSON.stringify(next) !== JSON.stringify(S.reqs) || !S.rLoaded;
+    S.reqs = next; S.rLoaded = true;
+    if (changed) render();
+  }).catch(function () {}).then(function () { loadingReqs = false; if (againReqs) { againReqs = false; loadRequests(); } });
+}
+function openTasksOfMe() { return S.tasks.filter(function (t) { return S.me && t.memberId === S.me.id && t.status !== 'approved'; }); }
+function insertRequest(row) {
+  return sb.from('requests').insert({ kind: row.kind, title: row.title, note: row.note, requester_id: S.me.id, recipient_id: row.recipientId, blocks_task_id: row.blocksTaskId || null }).then(ok);
+}
+function sendRequest() {
+  const d = S.drafts.rq || {};
+  const title = (d.title || '').trim(), to = d.to || '';
+  if (!title) { showToast('عنوان درخواست را بنویسید.'); return; }
+  if (!to) { showToast('مشخص کنید درخواست برای چه کسی است.'); return; }
+  const row = { kind: REQ_KINDS[d.kind] ? d.kind : 'repair', title: title.slice(0, 120), note: (d.note || '').trim().slice(0, 500), recipientId: to, blocksTaskId: d.blocks || '' };
+  if (S.busy.rq) return; S.busy.rq = true;
+  guard(function () {
+    return insertRequest(row).then(function () { S.drafts.rq = { kind: row.kind, title: '', note: '', blocks: '', to: to }; showToast('درخواست فرستاده شد.'); return loadRequests(); });
+  }).then(function () { S.busy.rq = false; });
+}
+function repeatRequest(q) {
+  const still = S.tasks.some(function (t) { return t.id === q.blocksTaskId && t.status !== 'approved'; });
+  guard(function () { return insertRequest({ kind: q.kind, title: q.title, note: q.note, recipientId: q.recipientId, blocksTaskId: still ? q.blocksTaskId : '' }).then(function () { showToast('دوباره فرستاده شد.'); return loadRequests(); }); });
+}
+function deleteRequest(q) {
+  guard(function () { return sb.from('requests').delete().eq('id', q.id).select('id').then(ok).then(function (r) { if (!r.data || !r.data.length) throw new Error('not allowed'); showToast('درخواست پاک شد.'); return loadRequests(); }); });
+}
+function decideRequest(q, accept) {
+  const reason = accept ? '' : ((S.drafts['rj' + q.id] || '').trim().slice(0, 300));
+  guard(function () {
+    return sb.rpc('decide_request', { rid: q.id, accept: accept, reason: reason }).then(ok).then(function () {
+      delete S.drafts['rj' + q.id]; S.open['rj' + q.id] = false;
+      showToast(accept ? 'پذیرفته شد و به وظایف شما رفت.' : 'رد شد؛ درخواست‌دهنده و مسئول بالاترت باخبر می‌شوند.');
+      return Promise.all([loadRequests(), loadTasks()]);
+    });
+  });
+}
+function reqCard(q, mode) {
+  const bt = q.blocksTaskId ? S.tasks.filter(function (t) { return t.id === q.blocksTaskId; })[0] : null;
+  const kids = [h('div', { class: 'reqhead' }, h('strong', null, q.title), h('span', { class: 'pill' }, REQ_KINDS[q.kind]), h('span', { class: 'pill ' + REQ_CLS[q.status] }, REQ_ST[q.status]))];
+  kids.push(h('p', { class: 'meta' }, 'از ' + nameOf(q.requesterId) + ' به ' + nameOf(q.recipientId) + ' · ' + ago(q.createdAt)));
+  if (q.blocksTaskId) kids.push(h('p', { class: 'meta' }, bt ? 'جلوی انجام «' + bt.title + '» را می‌گیرد' : 'جلوی انجام یک وظیفه را می‌گیرد'));
+  if (q.note) kids.push(h('p', null, q.note));
+  if (q.status === 'rejected' && q.rejectNote) kids.push(h('p', { class: 'meta' }, 'دلیل رد: ' + q.rejectNote));
+  if (mode === 'inbox' && q.status === 'pending') {
+    kids.push(h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn small primary', onclick: function () { decideRequest(q, true); } }, 'قبول می‌کنم'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { S.open['rj' + q.id] = !S.open['rj' + q.id]; render(); } }, 'رد')));
+    if (S.open['rj' + q.id]) kids.push(h('div', { class: 'field' }, h('label', { for: 'rj-' + q.id }, 'دلیل رد (اختیاری)'),
+      h('input', { id: 'rj-' + q.id, type: 'text', maxlength: '300', autocomplete: 'off', value: S.drafts['rj' + q.id] || '', oninput: function (e) { S.drafts['rj' + q.id] = e.target.value; } }),
+      h('div', null, h('button', { type: 'button', class: 'btn small reject', onclick: function () { decideRequest(q, false); } }, 'ثبت رد'))));
+  }
+  if (mode === 'mine') {
+    kids.push(h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn small', onclick: function () { repeatRequest(q); } }, 'تکرار'),
+      delButton('rqd' + q.id, 'پاک کردن درخواست', function () { deleteRequest(q); })));
+  }
+  return h('div', { class: 'detail' }, kids);
+}
+function requestsView() {
+  const me = S.me.id;
+  const d = S.drafts.rq || (S.drafts.rq = { kind: 'repair', title: '', note: '', blocks: '', to: '' });
+  const people = orgPeople().filter(function (p) { return p.id !== me; });
+  const mine = S.reqs.filter(function (q) { return q.requesterId === me; });
+  const inbox = S.reqs.filter(function (q) { return q.recipientId === me; })
+    .sort(function (a, b) { return (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1) || b.createdAt - a.createdAt; });
+  const others = S.reqs.filter(function (q) { return q.requesterId !== me && q.recipientId !== me; });
+  const out = [];
+  out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); sendRequest(); } },
+    h('h3', null, 'درخواست تازه'),
+    h('div', { class: 'field' }, h('label', { for: 'rq-kind' }, 'نوع درخواست'),
+      h('select', { id: 'rq-kind', onchange: function (e) { d.kind = e.target.value; } }, Object.keys(REQ_KINDS).map(function (k) { return h('option', { value: k, selected: d.kind === k }, REQ_KINDS[k]); }))),
+    h('div', { class: 'field' }, h('label', { for: 'rq-title' }, 'چه چیزی لازم است؟'),
+      h('input', { id: 'rq-title', type: 'text', maxlength: '120', autocomplete: 'off', value: d.title || '', oninput: function (e) { d.title = e.target.value; } })),
+    h('div', { class: 'field' }, h('label', { for: 'rq-note' }, 'توضیح (اختیاری)'),
+      h('input', { id: 'rq-note', type: 'text', maxlength: '500', autocomplete: 'off', value: d.note || '', oninput: function (e) { d.note = e.target.value; } })),
+    h('div', { class: 'field' }, h('label', { for: 'rq-blocks' }, 'جلوی انجام کدام وظیفه را می‌گیرد؟'),
+      h('select', { id: 'rq-blocks', onchange: function (e) { d.blocks = e.target.value; } },
+        [h('option', { value: '', selected: !d.blocks }, 'هیچ‌کدام / مشخص نیست')].concat(openTasksOfMe().map(function (t) { return h('option', { value: t.id, selected: d.blocks === t.id }, t.title); })))),
+    h('div', { class: 'field' }, h('label', { for: 'rq-to' }, 'درخواست برای چه کسی است؟'),
+      h('select', { id: 'rq-to', onchange: function (e) { d.to = e.target.value; } },
+        [h('option', { value: '', selected: !d.to }, 'انتخاب کنید…')].concat(people.map(function (p) { return h('option', { value: p.id, selected: d.to === p.id }, p.name + (p.title ? ' (' + p.title + ')' : '')); })))),
+    h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: !!S.busy.rq }, icon('plus'), 'فرستادن درخواست'))));
+  out.push(h('section', { class: 'card' }, h('h3', null, 'درخواست‌هایی که از من خواسته‌اند' + (inbox.length ? ' (' + fa(inbox.length) + ')' : '')),
+    inbox.length ? inbox.map(function (q) { return reqCard(q, 'inbox'); }) : h('p', { class: 'meta' }, 'درخواستی برای شما نیست.'),
+    inbox.some(function (q) { return q.status === 'pending'; }) ? h('p', { class: 'meta' }, 'با «قبول می‌کنم»، درخواست به‌صورت یک وظیفه به فهرست کارهای شما اضافه می‌شود.') : null));
+  out.push(h('section', { class: 'card' }, h('h3', null, 'تاریخچهٔ درخواست‌های من'),
+    mine.length ? mine.map(function (q) { return reqCard(q, 'mine'); }) : h('p', { class: 'meta' }, 'هنوز درخواستی نفرستاده‌اید.')));
+  if (others.length) out.push(h('section', { class: 'card' }, h('h3', null, 'درخواست‌های زیردستان (فقط نمایش)'), others.map(function (q) { return reqCard(q, 'view'); })));
+  return out;
+}
 function loadBoards() {
   if (!sb || !S.me) return Promise.resolve();
   if (loadingBoards) { againBoards = true; return Promise.resolve(); }
@@ -2004,16 +2190,17 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
   return h('div', { style: 'display:grid;gap:20px' }, out);
 }
 function render() {
+  if (S.tabDrag) { S.tabLater = true; return; }
   const f = document.activeElement;
   const fid = f && f.id;
   let ss = null, se = null;
@@ -2182,7 +2369,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -2193,14 +2380,14 @@ function unsubscribe() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -2213,6 +2400,7 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, function () { loadChat(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'title_requests' }, function () { loadTitleReqs(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { loadBoards(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { loadRequests(); })
     .subscribe(function (status) { S.live = status === 'SUBSCRIBED'; render(); });
   poll = setInterval(function () { if (!document.hidden || canSys()) refreshAll(); }, 20000);
 }
