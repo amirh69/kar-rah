@@ -254,7 +254,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -627,7 +627,38 @@ function toggleRole(p) {
   });
 }
 /* ---- job titles: owner / power holder sets directly, higher managers need approval ---- */
-function canTitle(p) { return isManager() && (isOwnerMe() ? (!p.isOwner || p.id === S.me.id) : isAbove(p.id)); }
+/* اجازه‌هایی که مالک می‌دهد: project, title, org, group */
+function hasPerm(k) { return !!S.me && isManager() && (isOwnerMe() || S.permRows.some(function (r) { return r.user_id === S.me.id && r.perm === k; })); }
+let loadingPerms = false;
+function loadPerms() {
+  if (!sb || !S.me || !isManager() || loadingPerms) return Promise.resolve();
+  loadingPerms = true;
+  return sb.from('org_perms').select('user_id,perm').then(function (r) {
+    if (r.error) return;
+    const rows = r.data || [];
+    if (JSON.stringify(rows) !== JSON.stringify(S.permRows)) { S.permRows = rows; render(); }
+  }).catch(function () {}).then(function () { loadingPerms = false; });
+}
+const PERM_LABELS = [['project', 'ساخت پروژه'], ['title', 'دادن عنوان شغلی'], ['org', 'ویرایش ساختار سازمانی'], ['group', 'گروه‌بندی']];
+function permsCard() {
+  if (!S.me || !S.me.isOwner) return null;
+  const open = !!S.open.perms, ms = orgPeople().filter(function (p) { return p.role === 'manager' && !p.isOwner; });
+  const kids = [h('div', { class: 'reqhead' }, h('strong', null, 'اجازه‌های مسئول‌ها'),
+    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open.perms = !open; render(); } }, open ? 'بستن' : 'تنظیم', icon(open ? 'up' : 'chev'))),
+    h('p', { class: 'meta' }, 'مشخص کنید کدام مسئول بتواند پروژه بسازد، عنوان شغلی بدهد، ساختار سازمانی را ویرایش و گروه‌بندی کند (فقط روی افرادِ دیدِ خودش).')];
+  if (open) ms.forEach(function (p) {
+    kids.push(h('div', { class: 'detail' }, h('strong', null, p.name),
+      PERM_LABELS.map(function (pl) {
+        const on = S.permRows.some(function (r) { return r.user_id === p.id && r.perm === pl[0]; });
+        return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on, onchange: function (e) {
+          const cur = S.permRows.filter(function (r) { return r.user_id === p.id; }).map(function (r) { return r.perm; }).filter(function (k) { return k !== pl[0]; });
+          if (e.target.checked) cur.push(pl[0]);
+          guard(function () { return sb.rpc('org_perms_save', { uid: p.id, perms: cur }).then(ok).then(function () { showToast('ذخیره شد.'); S.permRows = S.permRows.filter(function (r) { return r.user_id !== p.id; }).concat(cur.map(function (k) { return { user_id: p.id, perm: k }; })); render(); }); }); } }), pl[1]);
+      })));
+  });
+  return h('section', { class: 'card' }, kids);
+}
+function canTitle(p) { return isManager() && (hasPerm('title') ? (!p.isOwner || p.id === S.me.id) : isAbove(p.id)); }
 function loadTitleReqs() {
   if (!sb || !S.me || !isManager()) return Promise.resolve();
   return sb.from('title_requests').select('*').then(function (r) {
@@ -652,7 +683,7 @@ function decideTitle(r, yes) {
 function titleForm(p) {
   const req = (S.treq || []).filter(function (x) { return x.targetId === p.id; })[0];
   const v = S.drafts['tt' + p.id] == null ? p.title : S.drafts['tt' + p.id];
-  const direct = isOwnerMe();
+  const direct = hasPerm('title');
   return h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); setTitle(p); } },
     h('div', { class: 'field' }, h('label', { for: 'jt-' + p.id }, 'عنوان شغلی'),
       h('input', { id: 'jt-' + p.id, type: 'text', maxlength: '40', autocomplete: 'off', value: v, oninput: function (e) { S.drafts['tt' + p.id] = e.target.value; } })),
@@ -672,7 +703,7 @@ function titleReqSection() {
     }));
 }
 function movePerson(p) {
-  if (!isOwnerMe()) return;
+  if (!hasPerm('org')) return;
   const to = S.drafts['mv' + p.id]; if (!to || to === p.parentId) return;
   guard(function () {
     /* if the target is below this person, first lift the target to this person's place, then swap */
@@ -869,7 +900,7 @@ function tabDragStart(e, id) {
 function nav() {
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
   const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی']]));
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -1302,10 +1333,11 @@ function statsFor(uid) {
 }
 const statBox = (label, value, bad) => h('div', { class: 'statbox' + (bad ? ' bad' : '') }, h('b', null, value), h('span', null, label));
 function statsView() {
-  const people = S.users.slice().sort((a, b) => (a.role === b.role ? 0 : a.role === 'member' ? -1 : 1));
+  /* team numbers only for a manager (his own subtree); everyone else sees just their own */
+  const people = (isManager() ? S.users.slice() : [S.me]).sort((a, b) => (a.role === b.role ? 0 : a.role === 'member' ? -1 : 1));
   const all = people.map((p) => ({ p: p, s: statsFor(p.id) }));
   const tot = all.reduce((a, x) => ({ total: a.total + x.s.total, approved: a.approved + x.s.approved, review: a.review + x.s.review, overdue: a.overdue + x.s.overdue, rejects: a.rejects + x.s.rejects }), { total: 0, approved: 0, review: 0, overdue: 0, rejects: 0 });
-  const out = [h('section', { class: 'card' }, h('h2', null, 'خلاصهٔ کل تیم'),
+  const out = people.length < 2 ? [h('section', { class: 'sec' }, h('h2', null, 'آمار شخصی من'))] : [h('section', { class: 'card' }, h('h2', null, 'خلاصهٔ کل تیم'),
     h('div', { class: 'statgrid' }, statBox('کل وظایف', fa(tot.total)), statBox('تأییدشده', fa(tot.approved)), statBox('منتظر تأیید', fa(tot.review)),
       statBox('مهلت گذشته', fa(tot.overdue), tot.overdue > 0), statBox('بار ردشدن', fa(tot.rejects), tot.rejects > 0)))];
   all.forEach(function (x) {
@@ -1513,7 +1545,7 @@ function personRow(p) {
         h('input', { id: 'np-' + p.id, class: 'ltr', type: 'text', inputmode: 'numeric', autocomplete: 'off', value: S.drafts['np' + p.id] || '', oninput: function (e) { S.drafts['np' + p.id] = e.target.value; } })),
       h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ رمز'))),
     canTitle(p) ? titleForm(p) : null,
-    isOwnerMe() && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'مسئول بالاتر (برای تغییر، مسئول دیگری را انتخاب کنید)'),
+    hasPerm('org') && !self && !p.isOwner ? h('div', { class: 'field' }, h('label', { for: 'mv-' + p.id }, 'مسئول بالاتر (برای تغییر، مسئول دیگری را انتخاب کنید)'),
       h('select', { id: 'mv-' + p.id, onchange: function (e) { S.drafts['mv' + p.id] = e.target.value; movePerson(p); } },
         (p.parentId ? [] : [h('option', { value: '' }, '— بدون مسئول بالاتر؛ یکی را انتخاب کنید —')]).concat(managers().filter(function (m) { return m.id !== p.id; })
           .map(function (m) { return h('option', { value: m.id, selected: m.id === p.parentId }, m.name + (m.isOwner ? ' (مالک)' : '') + (m.id === p.parentId ? ' ← فعلی' : '') + (descendantIds(p.id)[m.id] ? ' — الان زیر نظر او‌ست؛ جایشان عوض می‌شود' : '')); })),
@@ -1564,6 +1596,7 @@ function teamView() {
       h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «مسئول بالاتر» مشخص می‌کنید؛ هر مسئول یا عضو را می‌شود زیر نظر مسئول دیگر یا خود شما برد. هر مسئول فقط افراد زیر نظر خودش را می‌بیند.' : 'شما و افراد زیر نظر شما. نفر تازه‌ای که اضافه کنید زیر نظر شما قرار می‌گیرد.'),
       h('div', { class: 'sec' }, nodes)),
     titleReqSection(),
+    permsCard(),
     addPersonForm(),
     pinSection(),
     tgSection()
@@ -1612,7 +1645,7 @@ function editGroup(g) {
   S.drafts.grp = { name: g.name, depth: String(g.depth) }; render();
 }
 function groupsPanel(ppl) {
-  const pw = isOwnerMe(), out = [];
+  const pw = hasPerm('group'), out = [];
   const info = h('p', { class: 'meta' }, 'مسئولِ هر گروه فقط تا «تعداد رده»ٔ گروه، زیردستانش را کنترل می‌کند (تأیید، رد، ویرایش، حذف، اولویت، وظیفهٔ تازه). وظایف و گفتگوی پایین‌تر را همچنان می‌بیند. کسی که در هیچ گروهی نیست محدودیتی ندارد.');
   if (S.groups.length) out.push(h('div', { class: 'detail' }, h('strong', null, 'گروه‌ها'), S.groups.map(function (g, i) {
     return h('div', { class: 'detail' },
@@ -2179,7 +2212,7 @@ function loadNeeds() {
   }).catch(function () {}).then(function () { loadingNeeds = false; if (againNeeds) { againNeeds = false; loadNeeds(); } });
 }
 function addProject() {
-  if (!isManager()) return;
+  if (!isManager() || !hasPerm('project')) return;
   const name = (S.drafts.pjn || '').trim(); if (!name) return;
   const lead = S.drafts.pjl || S.me.id;
   const row = { id: newId(), name: name.slice(0, 80), note: (S.drafts.pjd || '').trim().slice(0, 500), created_by: S.me.id, lead_id: lead };
@@ -2553,7 +2586,7 @@ function projectsView() {
     const fin = function (b) { const an = analyze(b); return an.total > 0 && an.doneCount === an.total ? 1 : 0; };
     S.boards.map(function (b, i) { return { b: b, i: i }; }).sort(function (x, y) { return fin(x.b) - fin(y.b) || x.i - y.i; }).forEach(function (x) { out.push(boardCard(x.b)); });
   }
-  if (isManager()) out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addProject(); } },
+  if (isManager() && hasPerm('project')) out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addProject(); } },
     h('h3', null, 'پروژهٔ تازه'),
     h('div', { class: 'field' }, h('label', { for: 'pj-name' }, 'نام پروژه'),
       h('input', { id: 'pj-name', type: 'text', maxlength: '80', autocomplete: 'off', value: S.drafts.pjn || '', oninput: function (e) { S.drafts.pjn = e.target.value; } })),
@@ -2708,7 +2741,7 @@ function chartView() {
   ppl.forEach(function (p) { if (!seen[p.id]) walk(p, 0, null); });
   return [h('section', { class: 'sec' }, h('h2', null, 'ساختار سازمانی'),
     h('p', { class: 'meta' }, 'مالک سمت راست است و زیرمجموعه‌ها به سمت چپ باز می‌شوند؛ هر سیم یعنی «زیر نظر». کادرها را می‌توانید بکشید و جابه‌جا کنید.'),
-    ppl.length ? nodeCanvas('org:', nodes, edges, !isOwnerMe() ? {} : {
+    ppl.length ? nodeCanvas('org:', nodes, edges, !(hasPerm('org') || hasPerm('group')) ? {} : {
       onLasso: function (ids, add) { if (!add) S.grpSel = {}; ids.forEach(function (i) { S.grpSel[i] = true; }); render(); },
       hint: 'مالک می‌تواند سرِ سیم هر نفر را از دایرهٔ راستِ کادرش بگیرد و روی مسئولِ دیگری رها کند، یا از دایرهٔ چپِ مسئول بکشد و روی فرد رها کند تا زیر نظر او برود.',
       onConnect: function (a, c) {
@@ -2717,6 +2750,7 @@ function chartView() {
         if (!q || q.role !== 'manager') { showToast('فقط زیر نظر یک مسئول می‌شود رفت.'); return; }
         if (p.isOwner) { showToast('مالک زیر نظر کسی نمی‌رود.'); return; }
         if (p.parentId === a) return;
+        if (!hasPerm('org')) { showToast('اجازهٔ ویرایش ساختار سازمانی ندارید.'); return; }
         S.drafts['mv' + p.id] = a; movePerson(p); setTimeout(loadChat, 900);
       } }) : h('p', { class: 'meta' }, 'در حال بارگذاری…')),
     groupsPanel(ppl)];
@@ -2798,7 +2832,7 @@ function build() {
     else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
@@ -2974,7 +3008,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -2985,14 +3019,14 @@ function unsubscribe() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -3007,6 +3041,7 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { loadBoards(); loadNeeds(); loadDocs(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { loadRequests(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { loadStock(); loadNeeds(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { loadPerms(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { loadStock(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { loadStock(); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'project_needs' }, function () { loadNeeds(); })
