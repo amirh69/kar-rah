@@ -2933,7 +2933,7 @@ function loadChat() {
   return Promise.all([
     sb.from('conversations').select('*'),
     sb.from('conv_members').select('*'),
-    sb.from('messages').select('id,conv_id,author_id,body,created_at,file_name,file_mime,file_size').order('created_at', { ascending: false }).limit(1000),
+    sb.from('messages').select('id,conv_id,author_id,body,created_at,file_name,file_mime,file_size').order('created_at', { ascending: false }).limit(400),
     sb.rpc('team_directory')
   ]).then(function (rs) {
     if (!S.me || S.me.id !== uid) return;
@@ -3015,7 +3015,33 @@ function loadMe() {
 
 function unsubscribe() {
   if (channel) { try { sb.removeChannel(channel); } catch (e) {} channel = null; }
-  if (poll) { clearInterval(poll); poll = null; }
+  if (poll) { clearTimeout(poll); clearInterval(poll); poll = null; }
+}
+/* با ۲۵۰ نفر هر تغییر برای همه می‌رسد؛ پس چند رویداد پشت‌سرهم یک بارگذاری می‌شود و با کمی تأخیرِ تصادفی پخش می‌شود */
+const deferT = {};
+function defer(key, fn) {
+  if (deferT[key]) return;
+  deferT[key] = setTimeout(function () { delete deferT[key]; if (S.me) fn(); }, 600 + Math.random() * 900);
+}
+/* پیام تازه: فقط پیام‌های بعد از آخرین پیامِ شناخته‌شده را می‌گیرد، نه کل فهرست را */
+let loadingNew = false;
+function loadNewMessages() {
+  if (!sb || !S.me || !S.cLoaded || loadingNew) { if (!S.cLoaded) loadChat(); return Promise.resolve(); }
+  loadingNew = true;
+  const uid = S.me.id, last = S.msgs.length ? S.msgs[S.msgs.length - 1].createdAt : 0;
+  return sb.from('messages').select('id,conv_id,author_id,body,created_at,file_name,file_mime,file_size').gt('created_at', new Date(Math.max(0, last - 2000)).toISOString()).order('created_at', { ascending: true }).limit(200).then(function (r) {
+    if (!S.me || S.me.id !== uid) return;
+    if (r.error) { loadChat(); return; }
+    const have = {}; S.msgs.forEach(function (m) { have[m.id] = true; });
+    const fresh = r.data.map(mapMsg).filter(function (m) { return !have[m.id]; });
+    if (!fresh.length) return;
+    const known = {}; S.convs.forEach(function (c) { known[c.id] = true; });
+    if (fresh.some(function (m) { return !known[m.convId]; })) { loadChat(); return; }
+    S.msgs = S.msgs.concat(fresh);
+    const mine = fresh.filter(function (m) { return m.authorId !== uid && !(S.tab === 'chat' && S.chatOpen === m.convId) && S.cmem.some(function (x) { return x.convId === m.convId && x.userId === uid; }); });
+    if (mine.length) alertUser('پیام تازه از ' + nameOf(mine[mine.length - 1].authorId), 'chat-' + mine[mine.length - 1].convId);
+    render();
+  }).catch(function () { loadChat(); }).then(function () { loadingNew = false; });
 }
 function refreshAll() {
   if (!S.me) return;
@@ -3030,28 +3056,32 @@ function startData() {
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, function () { loadTasks(); loadBoards(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, function () { if (isManager()) loadUsers(); else loadMe(); loadChat(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_files' }, function () { loadFiles(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_comments' }, function () { loadOpenComments(); watchComments(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, function () { loadChat(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'conv_members' }, function () { loadChat(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, function () { loadChat(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'title_requests' }, function () { loadTitleReqs(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { loadBoards(); loadNeeds(); loadDocs(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { loadRequests(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { loadStock(); loadNeeds(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { loadPerms(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { loadStock(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { loadStock(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_needs' }, function () { loadNeeds(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_docs' }, function () { loadDocs(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_doc_access' }, function () { loadDocs(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'doc_delete_requests' }, function () { loadDocs(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'org_groups' }, function () { loadGroups(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, function () { loadGroups(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, function () { defer('tasks', function () { loadTasks(); loadBoards(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, function () { defer('profiles', function () { if (isManager()) loadUsers(); else loadMe(); loadChat(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_files' }, function () { defer('task_files', function () { loadFiles(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'task_comments' }, function () { defer('task_comments', function () { loadOpenComments(); watchComments(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conversations' }, function () { defer('conversations', function () { loadChat(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'conv_members' }, function () { defer('conv_members', function () { loadChat(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, function () { defer('messages', loadNewMessages); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'title_requests' }, function () { defer('title_requests', function () { loadTitleReqs(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { defer('projects', function () { loadBoards(); loadNeeds(); loadDocs(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { defer('requests', function () { loadRequests(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { defer('stock_items', function () { loadStock(); loadNeeds(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { defer('org_perms', function () { loadPerms(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { defer('stock_keeper', function () { loadStock(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { defer('stock_access', function () { loadStock(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_needs' }, function () { defer('project_needs', function () { loadNeeds(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_docs' }, function () { defer('project_docs', function () { loadDocs(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_doc_access' }, function () { defer('project_doc_access', function () { loadDocs(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'doc_delete_requests' }, function () { defer('doc_delete_requests', function () { loadDocs(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'org_groups' }, function () { defer('org_groups', function () { loadGroups(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, function () { defer('group_members', function () { loadGroups(); }); })
     .subscribe(function (status) { S.live = status === 'SUBSCRIBED'; render(); });
-  poll = setInterval(function () { if (!document.hidden || canSys()) refreshAll(); }, 20000);
+  const tick = function () {
+    if (!document.hidden || canSys()) refreshAll();
+    poll = setTimeout(tick, (S.live ? 90000 : 20000) + Math.random() * 10000);
+  };
+  poll = setTimeout(tick, 30000 + Math.random() * 10000);
 }
 function onSession(session) {
   S.authReady = true;
@@ -3072,7 +3102,7 @@ function init() {
     if (!S.me || document.hidden || (a && a.tagName === 'INPUT')) return;
     render();
   }, 60000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshAll(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) setTimeout(function () { if (!document.hidden) refreshAll(); }, Math.random() * 2500); });
   /* Never call the database from inside this callback directly, so defer it. */
   sb.auth.onAuthStateChange(function (event, session) { setTimeout(function () { onSession(session); }, 0); });
 }
