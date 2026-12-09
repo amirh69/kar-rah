@@ -258,7 +258,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -633,6 +633,35 @@ function toggleRole(p) {
 /* ---- job titles: owner / power holder sets directly, higher managers need approval ---- */
 /* اجازه‌هایی که مالک می‌دهد: project, title, org, group */
 function hasPerm(k) { return !!S.me && isManager() && (isOwnerMe() || S.permRows.some(function (r) { return r.user_id === S.me.id && r.perm === k; })); }
+let loadingCg = false;
+function loadChatGrants() {
+  if (!sb || !S.me || loadingCg) return Promise.resolve();
+  loadingCg = true;
+  return sb.from('chat_grants').select('member_id,target_id,granted_by').then(function (r) {
+    if (r.error) return;
+    const rows = r.data || [];
+    if (JSON.stringify(rows) !== JSON.stringify(S.chatGrants)) { S.chatGrants = rows; render(); }
+  }).catch(function () {}).then(function () { loadingCg = false; });
+}
+/* مسئولِ بالادست به یک عضو اجازه می‌دهد با افراد مشخصی (مثلاً منابع انسانی) هم گفتگو کند */
+function chatGrantForm(p) {
+  if (p.role !== 'member' || p.id === S.me.id) return null;
+  if (!(isOwnerMe() || (isManager() && levelsBelow(S.me.id, p.id) > 0))) return null;
+  const key = 'cg' + p.id, open = !!S.open[key];
+  const mine = S.chatGrants.filter(function (g) { return g.member_id === p.id && (isOwnerMe() || g.granted_by === S.me.id); }).map(function (g) { return g.target_id; });
+  const all = S.chatGrants.filter(function (g) { return g.member_id === p.id; });
+  const d = S.drafts[key] || (S.drafts[key] = { on: {}, init: false });
+  if (!d.init) { d.init = true; mine.forEach(function (id) { d.on[id] = true; }); }
+  const cands = S.dir.filter(function (x) { return x.role === 'manager' && x.id !== p.id && x.id !== S.me.id; });
+  return h('div', { class: 'detail' },
+    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[key] = !open; render(); } }, 'اجازهٔ گفتگوی ' + p.name + ' با افراد دیگر (' + fa(all.length) + ')', icon(open ? 'up' : 'chev')),
+    open ? h('div', { class: 'form' },
+      h('p', { class: 'meta' }, 'مثلاً منابع انسانی؛ تا ' + p.name + ' بتواند مشکلاتش را به او بنویسد. گفتگو برای مسئول‌های بالادست هم دیده می‌شود.'),
+      cands.map(function (x) { return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.on[x.id], onchange: function (e) { d.on[x.id] = e.target.checked; } }), x.name + (x.title ? ' (' + x.title + ')' : '')); }),
+      h('div', null, h('button', { type: 'button', class: 'btn small primary', onclick: function () {
+        const sel = cands.filter(function (x) { return d.on[x.id]; }).map(function (x) { return x.id; }); d.init = false; delete S.drafts[key];
+        guard(function () { return sb.rpc('chat_grant_set', { member: p.id, targets: sel }).then(ok).then(function () { showToast('ذخیره شد.'); return loadChatGrants(); }); }); } }, 'ذخیره'))) : null);
+}
 let loadingPerms = false;
 function loadPerms() {
   if (!sb || !S.me || !isManager() || loadingPerms) return Promise.resolve();
@@ -1305,7 +1334,8 @@ function chatView() {
         p.name + (p.role === 'manager' ? ' (مسئول)' : '')))),
       h('div', null, h('button', { type: 'submit', class: 'btn primary', disabled: S.busy.cg }, 'ساخت گفتگو'))));
   } else {
-    const others = S.dir.filter((p) => p.role === 'member' && p.id !== S.me.id && p.parentId === S.me.parentId);
+    const gt = S.chatGrants.filter(function (g) { return g.member_id === S.me.id; }).map(function (g) { return g.target_id; });
+    const others = S.dir.filter((p) => p.id !== S.me.id && ((p.role === 'member' && p.parentId === S.me.parentId) || gt.indexOf(p.id) >= 0));
     out.push(h('p', { class: 'meta' }, 'گفتگوهای شما را فقط خودتان، طرف مقابل و مسئول‌ها می‌بینند.'));
     out.push(h('section', { class: 'sec' }, h('h3', { class: 'sub' }, 'شروع گفتگو با'),
       others.length ? h('div', { class: 'chips' }, others.map((p) => h('button', { type: 'button', class: 'btn small', disabled: S.busy.sc, onclick: function () { startChat(p.id); } }, p.name)))
@@ -1555,6 +1585,7 @@ function personRow(p) {
           .map(function (m) { return h('option', { value: m.id, selected: m.id === p.parentId }, m.name + (m.isOwner ? ' (مالک)' : '') + (m.id === p.parentId ? ' ← فعلی' : '') + (descendantIds(p.id)[m.id] ? ' — الان زیر نظر او‌ست؛ جایشان عوض می‌شود' : '')); })),
       h('p', { class: 'meta' }, 'الان زیر نظر: ' + (p.parentId ? nameOf(p.parentId) : '—') + '. با انتخاب یک نفر، همان لحظه جابه‌جا می‌شود.'))) : null,
     S.me.isOwner && p.role === 'manager' && !p.isOwner && !self ? grantForm(p) : null,
+    chatGrantForm(p),
     h('div', { class: 'row2' },
       self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
       self || p.isOwner ? null : (S.armed === 'p' + p.id
@@ -3012,7 +3043,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -3049,14 +3080,14 @@ function loadNewMessages() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -3071,6 +3102,7 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { defer('projects', function () { loadBoards(); loadNeeds(); loadDocs(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { defer('requests', function () { loadRequests(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { defer('stock_items', function () { loadStock(); loadNeeds(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_grants' }, function () { defer('chat_grants', loadChatGrants); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { defer('org_perms', function () { loadPerms(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { defer('stock_keeper', function () { loadStock(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { defer('stock_access', function () { loadStock(); }); })
