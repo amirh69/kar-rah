@@ -258,7 +258,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabHides = []; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -879,7 +879,7 @@ function tabStoreKey() { return 'karrah-tabs-' + (S.me ? S.me.id : ''); }
 function readTabOrder() { try { const a = JSON.parse(localStorage.getItem(tabStoreKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function writeTabOrder(a) { try { if (a && a.length) localStorage.setItem(tabStoreKey(), JSON.stringify(a)); else localStorage.removeItem(tabStoreKey()); } catch (e) {} }
 function orderTabs(tabs) {
-  tabs = tabs.filter(function (t) { return !hiddenTab(t[0]); });
+  tabs = tabs.filter(function (t) { return hasTabG(t[0]); });
   tabs = tabs.filter(function (t) { return t[0] === 'stock' ? canViewStock() : t[0] === 'docs' ? !!(S.docProjs && S.docProjs.length) : true; });
   if (!S.tabOrder) S.tabOrder = readTabOrder();
   const pos = {}; S.tabOrder.forEach(function (id, i) { pos[id] = i; });
@@ -932,7 +932,7 @@ function tabDragStart(e, id) {
   window.addEventListener('pointercancel', cancel); window.addEventListener('touchmove', stop, { passive: false });
 }
 function nav() {
-  if (hiddenTab(S.tab)) S.tab = 'tasks';
+  if (S.tgLoaded && !hasTabG(S.tab)) S.tab = 'tasks';
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
   const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
     : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی']]));
@@ -1588,7 +1588,7 @@ function personRow(p) {
       h('p', { class: 'meta' }, 'الان زیر نظر: ' + (p.parentId ? nameOf(p.parentId) : '—') + '. با انتخاب یک نفر، همان لحظه جابه‌جا می‌شود.'))) : null,
     S.me.isOwner && p.role === 'manager' && !p.isOwner && !self ? grantForm(p) : null,
     chatGrantForm(p),
-    tabHidesForm(p),
+    tabGrantsForm(p),
     h('div', { class: 'row2' },
       self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
       self || p.isOwner ? null : (S.armed === 'p' + p.id
@@ -2320,34 +2320,41 @@ function archiveView() {
   });
   return out;
 }
-/* پنهان‌کردن تب‌ها از صفحهٔ یک فرد */
-const HIDEABLE_TABS = [['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['archive', 'آرشیو پروژه‌ها']];
-function hiddenTab(id) { return !!S.me && id !== 'tasks' && S.tabHides.some(function (r) { return r.user_id === S.me.id && r.tab === id; }); }
+/* تب‌های اختیاری: پیش‌فرض خاموش؛ مالک/نایب یا مسئولِ بالادست فقط تب‌های خودش را برای زیردست روشن می‌کند (در دیتابیس هم اعمال می‌شود) */
+const GRANTABLE_TABS = [['projects', 'پروژه‌ها'], ['requests', 'درخواست‌ها'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها']];
+function hasTabG(id) {
+  if (!GRANTABLE_TABS.some(function (t) { return t[0] === id; })) return true;
+  if (!S.me) return false;
+  return isOwnerMe() || S.tabGrants.some(function (r) { return r.user_id === S.me.id && r.tab === id; });
+}
 let loadingTh = false;
-function loadTabHides() {
+function loadTabGrants() {
   if (!sb || !S.me || loadingTh) return Promise.resolve();
   loadingTh = true;
-  return sb.from('tab_hides').select('user_id,tab').then(function (r) {
+  return sb.from('tab_grants').select('user_id,tab').then(function (r) {
     if (r.error) return;
     const rows = r.data || [];
-    if (JSON.stringify(rows) !== JSON.stringify(S.tabHides)) { S.tabHides = rows; render(); }
+    const was = S.tgLoaded; S.tgLoaded = true;
+    if (JSON.stringify(rows) !== JSON.stringify(S.tabGrants)) { S.tabGrants = rows; render(); } else if (!was) render();
   }).catch(function () {}).then(function () { loadingTh = false; });
 }
-function tabHidesForm(p) {
+function tabGrantsForm(p) {
   if (p.id === S.me.id || !(isOwnerMe() || (isManager() && levelsBelow(S.me.id, p.id) > 0))) return null;
   const key = 'th' + p.id, open = !!S.open[key];
-  const cur = S.tabHides.filter(function (r) { return r.user_id === p.id; }).map(function (r) { return r.tab; });
+  const cur = S.tabGrants.filter(function (r) { return r.user_id === p.id; }).map(function (r) { return r.tab; });
   const d = S.drafts[key] || (S.drafts[key] = { on: {}, init: false });
   if (!d.init) { d.init = true; cur.forEach(function (t) { d.on[t] = true; }); }
+  const opts = GRANTABLE_TABS.filter(function (t) { return t[0] !== 'archive' || p.role === 'manager'; });
   return h('div', { class: 'detail' },
-    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[key] = !open; render(); } }, 'تب‌های پنهان از صفحهٔ ' + p.name + ' (' + fa(cur.length) + ')'),
+    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[key] = !open; render(); } }, 'تب‌های فعال برای ' + p.name + ' (' + fa(cur.length) + ')'),
     open ? h('div', { class: 'form' },
-      h('p', { class: 'meta' }, 'تب‌های علامت‌خورده در صفحهٔ ' + p.name + ' دیده نمی‌شوند. این فقط ظاهر برنامه را ساده می‌کند؛ دسترسی به اطلاعات حساس (انبار، اسناد، پروژه‌ها) جداگانه در دیتابیس کنترل می‌شود. تب «وظایف» همیشه می‌ماند.'),
-      HIDEABLE_TABS.filter(function (t) { return t[0] !== 'archive' || p.role === 'manager'; }).map(function (t) {
-        return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.on[t[0]], onchange: function (e) { d.on[t[0]] = e.target.checked; } }), t[1]); }),
+      h('p', { class: 'meta' }, 'گفتگو، آمار، ساختار سازمانی و وظایف همیشه برای ' + p.name + ' هست. بقیهٔ تب‌ها فقط وقتی علامت بخورند فعال می‌شوند؛ این در دیتابیس هم اعمال می‌شود و بدون تب، اطلاعاتش هم دیده نمی‌شود. فقط تب‌هایی را می‌توانی روشن کنی که خودت داری. تب «انبار» جدا و با تعیین انباردار و دسترسی انبار مشخص می‌شود.'),
+      opts.map(function (t) {
+        const mine = hasTabG(t[0]);
+        return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.on[t[0]], disabled: !mine, onchange: function (e) { d.on[t[0]] = e.target.checked; } }), t[1] + (mine ? '' : ' (این تب برای خودت فعال نیست)')); }),
       h('div', null, h('button', { type: 'button', class: 'btn small primary', onclick: function () {
-        const sel = HIDEABLE_TABS.filter(function (t) { return d.on[t[0]]; }).map(function (t) { return t[0]; }); d.init = false; delete S.drafts[key];
-        guard(function () { return sb.rpc('tab_hides_set', { uid: p.id, tabs: sel }).then(ok).then(function () { showToast('ذخیره شد.'); return loadTabHides(); }); }); } }, 'ذخیره'))) : null);
+        const sel = opts.filter(function (t) { return d.on[t[0]]; }).map(function (t) { return t[0]; }); d.init = false; delete S.drafts[key];
+        guard(function () { return sb.rpc('tab_grants_set', { uid: p.id, tabs: sel }).then(ok).then(function () { showToast('ذخیره شد.'); return loadTabGrants(); }); }); } }, 'ذخیره'))) : null);
 }
 function addProjectTask(b) {
   if (!isManager()) return;
@@ -3138,7 +3145,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabHides();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -3175,14 +3182,14 @@ function loadNewMessages() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabHides();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabHides();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -3199,7 +3206,7 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { defer('stock_items', function () { loadStock(); loadNeeds(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_grants' }, function () { defer('chat_grants', loadChatGrants); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'project_delete_requests' }, function () { defer('project_delete_requests', function () { loadArchive(); loadBoards(); }); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'tab_hides' }, function () { defer('tab_hides', loadTabHides); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tab_grants' }, function () { defer('tab_grants', loadTabGrants); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { defer('org_perms', function () { loadPerms(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { defer('stock_keeper', function () { loadStock(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { defer('stock_access', function () { loadStock(); }); })
