@@ -258,7 +258,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabHides = []; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -879,6 +879,7 @@ function tabStoreKey() { return 'karrah-tabs-' + (S.me ? S.me.id : ''); }
 function readTabOrder() { try { const a = JSON.parse(localStorage.getItem(tabStoreKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function writeTabOrder(a) { try { if (a && a.length) localStorage.setItem(tabStoreKey(), JSON.stringify(a)); else localStorage.removeItem(tabStoreKey()); } catch (e) {} }
 function orderTabs(tabs) {
+  tabs = tabs.filter(function (t) { return !hiddenTab(t[0]); });
   tabs = tabs.filter(function (t) { return t[0] === 'stock' ? canViewStock() : t[0] === 'docs' ? !!(S.docProjs && S.docProjs.length) : true; });
   if (!S.tabOrder) S.tabOrder = readTabOrder();
   const pos = {}; S.tabOrder.forEach(function (id, i) { pos[id] = i; });
@@ -931,8 +932,9 @@ function tabDragStart(e, id) {
   window.addEventListener('pointercancel', cancel); window.addEventListener('touchmove', stop, { passive: false });
 }
 function nav() {
+  if (hiddenTab(S.tab)) S.tab = 'tasks';
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
-  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
     : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
@@ -1586,6 +1588,7 @@ function personRow(p) {
       h('p', { class: 'meta' }, 'الان زیر نظر: ' + (p.parentId ? nameOf(p.parentId) : '—') + '. با انتخاب یک نفر، همان لحظه جابه‌جا می‌شود.'))) : null,
     S.me.isOwner && p.role === 'manager' && !p.isOwner && !self ? grantForm(p) : null,
     chatGrantForm(p),
+    tabHidesForm(p),
     h('div', { class: 'row2' },
       self || p.isOwner ? null : h('button', { type: 'button', class: 'btn small', onclick: function () { toggleRole(p); } }, p.role === 'manager' ? 'تبدیل به عضو' : 'تبدیل به مسئول'),
       self || p.isOwner ? null : (S.armed === 'p' + p.id
@@ -2257,9 +2260,94 @@ function addProject() {
     .then(function () { showToast('پروژه ساخته شد.'); return Promise.all([loadBoards(), loadNeeds()]); }); });
 }
 function removeProject(b) {
-  guard(function () { return sb.from('projects').delete().eq('id', b.id).select('id').then(ok).then(function (r) {
-    if (!r.data || !r.data.length) throw new Error('not allowed');
-    showToast('پروژه حذف شد؛ کارهایش مانده‌اند.'); return Promise.all([loadBoards(), loadTasks()]); }); });
+  guard(function () { return sb.rpc('project_request_delete', { pid: b.id }).then(ok).then(function (r) {
+    showToast(r.data === 'archived' ? 'پروژه به آرشیو رفت.' : 'درخواست حذف ثبت شد؛ پس از تأیید بالادست به آرشیو می‌رود.');
+    return Promise.all([loadBoards(), loadTasks(), loadArchive()]); }); });
+}
+function decideProjectDelete(r, approve) {
+  guard(function () { return sb.rpc('project_decide_delete', { rid: r.id, approve: approve }).then(ok).then(function () {
+    showToast(approve ? 'تأیید شد؛ پروژه به آرشیو رفت.' : 'درخواست رد شد.'); return Promise.all([loadBoards(), loadTasks(), loadArchive()]); }); });
+}
+let loadingAr = false;
+function loadArchive() {
+  if (!sb || !S.me || !isManager() || loadingAr) return Promise.resolve();
+  loadingAr = true; const uid = S.me.id;
+  return Promise.all([sb.rpc('project_archive_list'), sb.from('project_delete_requests').select('*').order('created_at', { ascending: false }).limit(200)]).then(function (rs) {
+    if (!S.me || S.me.id !== uid) return;
+    if (rs[0].error) { S.arLoaded = true; return; }
+    const arch = (rs[0].data || []).map(function (x) { return { id: x.id, name: String(x.name || ''), note: String(x.note || ''), createdBy: x.created_by || '', leadId: x.lead_id || '', at: ms(x.archived_at) || 0, by: x.archived_by || '', edit: !!x.edit, tasks: Number(x.tasks) || 0 }; });
+    const pdr = (rs[1].error ? [] : rs[1].data || []).map(function (x) { return { id: x.id, projectId: x.project_id, name: String(x.project_name || ''), by: x.requested_by, status: x.status, at: ms(x.created_at) || 0 }; });
+    const pend = {}; pdr.forEach(function (d) { if (d.status === 'pending') pend[d.id] = d; });
+    if (S.pdrSeen) Object.keys(pend).forEach(function (id) {
+      if (S.pdrSeen[id]) return; const d = pend[id];
+      if (d.by !== uid && canDecideDel(d)) alertUser(nameOf(d.by) + ' درخواست حذف پروژهٔ «' + d.name + '» را داده؛ منتظر تأیید است.', 'pd-' + id);
+    });
+    S.pdrSeen = {}; Object.keys(pend).forEach(function (id) { S.pdrSeen[id] = true; });
+    const next = JSON.stringify([arch, pdr]), cur = JSON.stringify([S.archive, S.pdr]);
+    const was = S.arLoaded; S.arLoaded = true;
+    if (next !== cur) { S.archive = arch; S.pdr = pdr; render(); } else if (!was) render();
+  }).catch(function () {}).then(function () { loadingAr = false; });
+}
+function canDecideDel(r) { return !!S.me && r.by !== S.me.id && (isOwnerMe() || isAbove(r.by)); }
+function pendingDelete(pid) { return S.pdr.filter(function (r) { return r.projectId === pid && r.status === 'pending'; })[0] || null; }
+function archiveView() {
+  const out = [h('section', { class: 'sec' }, h('h2', null, 'آرشیو پروژه‌ها'),
+    h('p', { class: 'meta' }, 'پروژه‌های حذف‌شده اینجا می‌مانند. سازنده، مسئول پروژه و مسئول‌های بالادستشان آن را می‌بینند و می‌توانند دوباره فعال کنند؛ برای همان مسئول یا مسئولِ دیگر.'))];
+  const pend = S.pdr.filter(function (r) { return r.status === 'pending'; });
+  if (pend.length) {
+    out.push(h('section', { class: 'sec' }, h('h3', null, 'درخواست‌های حذف منتظر تأیید'),
+      pend.map(function (r) {
+        return h('div', { class: 'detail' }, h('p', null, h('strong', null, r.name), ' — ' + nameOf(r.by)),
+          canDecideDel(r) ? h('div', { class: 'row2' },
+            h('button', { type: 'button', class: 'btn small primary', onclick: function () { decideProjectDelete(r, true); } }, 'تأیید و آرشیو'),
+            h('button', { type: 'button', class: 'btn small', onclick: function () { decideProjectDelete(r, false); } }, 'رد'))
+            : h('p', { class: 'meta' }, 'منتظر تأیید بالادست.'));
+      })));
+  }
+  if (!S.arLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
+  else if (!S.archive.length) out.push(h('div', { class: 'empty' }, h('p', null, 'آرشیو خالی است. پروژه‌ای که حذف شود اینجا می‌آید.')));
+  else S.archive.forEach(function (a) {
+    const k = 'ar' + a.id, d = S.drafts[k] || (S.drafts[k] = { lead: a.leadId });
+    out.push(h('article', { class: 'card' },
+      h('div', { class: 'mhead' }, h('strong', null, a.name), h('span', { class: 'meta' }, ' · ' + fa(a.tasks) + ' کار')),
+      a.note ? h('p', { class: 'meta' }, a.note) : null,
+      h('p', { class: 'meta' }, 'مسئول قبلی: ' + (a.leadId ? nameOf(a.leadId) : '—') + (a.by ? ' · آرشیو توسط ' + nameOf(a.by) : '')),
+      a.edit ? h('div', { class: 'form detail' },
+        leadSelect('arl-' + a.id, d.lead || a.leadId, function (v) { d.lead = v; }),
+        h('div', null, h('button', { type: 'button', class: 'btn small primary', onclick: function () {
+          const ld = d.lead || a.leadId; delete S.drafts[k];
+          guard(function () { return sb.rpc('project_restore', { pid: a.id, new_lead: ld || null }).then(ok).then(function () { showToast('پروژه دوباره فعال شد.'); return Promise.all([loadBoards(), loadTasks(), loadArchive(), loadNeeds(), loadDocs()]); }); }); } }, 'بازگردانی با این مسئول'))) : null));
+  });
+  return out;
+}
+/* پنهان‌کردن تب‌ها از صفحهٔ یک فرد */
+const HIDEABLE_TABS = [['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['archive', 'آرشیو پروژه‌ها']];
+function hiddenTab(id) { return !!S.me && id !== 'tasks' && S.tabHides.some(function (r) { return r.user_id === S.me.id && r.tab === id; }); }
+let loadingTh = false;
+function loadTabHides() {
+  if (!sb || !S.me || loadingTh) return Promise.resolve();
+  loadingTh = true;
+  return sb.from('tab_hides').select('user_id,tab').then(function (r) {
+    if (r.error) return;
+    const rows = r.data || [];
+    if (JSON.stringify(rows) !== JSON.stringify(S.tabHides)) { S.tabHides = rows; render(); }
+  }).catch(function () {}).then(function () { loadingTh = false; });
+}
+function tabHidesForm(p) {
+  if (p.id === S.me.id || !(isOwnerMe() || (isManager() && levelsBelow(S.me.id, p.id) > 0))) return null;
+  const key = 'th' + p.id, open = !!S.open[key];
+  const cur = S.tabHides.filter(function (r) { return r.user_id === p.id; }).map(function (r) { return r.tab; });
+  const d = S.drafts[key] || (S.drafts[key] = { on: {}, init: false });
+  if (!d.init) { d.init = true; cur.forEach(function (t) { d.on[t] = true; }); }
+  return h('div', { class: 'detail' },
+    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[key] = !open; render(); } }, 'تب‌های پنهان از صفحهٔ ' + p.name + ' (' + fa(cur.length) + ')'),
+    open ? h('div', { class: 'form' },
+      h('p', { class: 'meta' }, 'تب‌های علامت‌خورده در صفحهٔ ' + p.name + ' دیده نمی‌شوند. این فقط ظاهر برنامه را ساده می‌کند؛ دسترسی به اطلاعات حساس (انبار، اسناد، پروژه‌ها) جداگانه در دیتابیس کنترل می‌شود. تب «وظایف» همیشه می‌ماند.'),
+      HIDEABLE_TABS.filter(function (t) { return t[0] !== 'archive' || p.role === 'manager'; }).map(function (t) {
+        return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.on[t[0]], onchange: function (e) { d.on[t[0]] = e.target.checked; } }), t[1]); }),
+      h('div', null, h('button', { type: 'button', class: 'btn small primary', onclick: function () {
+        const sel = HIDEABLE_TABS.filter(function (t) { return d.on[t[0]]; }).map(function (t) { return t[0]; }); d.init = false; delete S.drafts[key];
+        guard(function () { return sb.rpc('tab_hides_set', { uid: p.id, tabs: sel }).then(ok).then(function () { showToast('ذخیره شد.'); return loadTabHides(); }); }); } }, 'ذخیره'))) : null);
 }
 function addProjectTask(b) {
   if (!isManager()) return;
@@ -2606,9 +2694,16 @@ function boardCard(b) {
         leadSelect('prl-' + b.id, rd.lead || b.leadId, function (v) { (S.drafts['pr' + b.id] = S.drafts['pr' + b.id] || {}).lead = v; }),
         h('div', null, h('button', { type: 'submit', class: 'btn small' }, 'ذخیرهٔ تغییرات'))));
     }
-    if (canDel) kids.push(h('div', null, S.armed === 'pj' + b.id
-      ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, 'تأیید حذف پروژه')
-      : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, icon('trash'), 'حذف پروژه (کارها می‌مانند)')));
+    if (canDel) {
+      const pd = pendingDelete(b.id);
+      if (pd) kids.push(h('div', { class: 'detail' }, h('p', { class: 'meta' }, 'درخواست حذف این پروژه از ' + nameOf(pd.by) + ' ثبت شده و منتظر تأیید بالادست است.'),
+        canDecideDel(pd) ? h('div', { class: 'row2' },
+          h('button', { type: 'button', class: 'btn small danger', onclick: function () { decideProjectDelete(pd, true); } }, 'تأیید حذف (آرشیو)'),
+          h('button', { type: 'button', class: 'btn small', onclick: function () { decideProjectDelete(pd, false); } }, 'رد')) : null));
+      else kids.push(h('div', null, S.armed === 'pj' + b.id
+        ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, isOwnerMe() ? 'تأیید انتقال به آرشیو' : 'تأیید ارسال درخواست حذف')
+        : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, icon('trash'), isOwnerMe() ? 'حذف پروژه (به آرشیو می‌رود)' : 'درخواست حذف پروژه (با تأیید بالادست)')));
+    }
   }
   return h('article', { class: 'card' }, kids);
 }
@@ -2864,7 +2959,7 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
     else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
@@ -3043,7 +3138,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabHides();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -3080,14 +3175,14 @@ function loadNewMessages() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabHides();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabHides();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -3099,10 +3194,12 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'conv_members' }, function () { defer('conv_members', function () { loadChat(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, function () { defer('messages', loadNewMessages); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'title_requests' }, function () { defer('title_requests', function () { loadTitleReqs(); }); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { defer('projects', function () { loadBoards(); loadNeeds(); loadDocs(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { defer('projects', function () { loadBoards(); loadNeeds(); loadDocs(); loadArchive(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { defer('requests', function () { loadRequests(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { defer('stock_items', function () { loadStock(); loadNeeds(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_grants' }, function () { defer('chat_grants', loadChatGrants); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'project_delete_requests' }, function () { defer('project_delete_requests', function () { loadArchive(); loadBoards(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'tab_hides' }, function () { defer('tab_hides', loadTabHides); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { defer('org_perms', function () { loadPerms(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { defer('stock_keeper', function () { loadStock(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { defer('stock_access', function () { loadStock(); }); })
