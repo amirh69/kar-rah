@@ -673,6 +673,47 @@ function loadPerms() {
   }).catch(function () {}).then(function () { loadingPerms = false; });
 }
 const PERM_LABELS = [['project', 'ساخت پروژه'], ['title', 'دادن عنوان شغلی'], ['org', 'ویرایش ساختار سازمانی'], ['group', 'گروه‌بندی']];
+/* پشتیبان‌گیری (فقط مالک): همهٔ جدول‌ها در یک فایل JSON */
+const BACKUP_TABLES = ['profiles', 'org_groups', 'group_members', 'title_requests', 'projects', 'tasks', 'task_deps', 'task_projects', 'task_comments', 'task_files', 'conversations', 'conv_members', 'messages', 'chat_grants', 'requests', 'stock_items', 'stock_keeper', 'stock_access', 'project_needs', 'project_docs', 'project_doc_access', 'doc_delete_requests', 'project_delete_requests', 'org_perms', 'tab_grants'];
+function backupRun(withFiles) {
+  if (S.busy.backup || !S.me || !S.me.isOwner) return;
+  S.busy.backup = true; S.bkMsg = 'در حال گرفتن پشتیبان…'; render();
+  const out = { app: 'karrah', created: new Date().toISOString(), withFiles: !!withFiles, note: 'کاربران ورود (ایمیل/رمز) در Supabase Auth‌اند و در این فایل نیستند.', tables: {}, skipped: [] };
+  const cols = withFiles ? {} : { task_files: 'id,task_id,uploader_id,name,created_at', project_docs: 'id,project_id,name,mime,size,uploader_id,created_at' };
+  const strip = withFiles ? [] : ['file_data', 'data', 'thumb'];
+  function pull(name) {
+    const size = (withFiles && (name === 'task_files' || name === 'project_docs' || name === 'messages')) ? 15 : 500, rows = [];
+    function page(from) {
+      return sb.from(name).select(cols[name] || '*').range(from, from + size - 1).then(function (r) {
+        if (r.error) throw r.error;
+        const d = r.data || []; d.forEach(function (x) { if (name === 'messages') strip.forEach(function (k) { delete x[k]; }); rows.push(x); });
+        S.bkMsg = 'در حال گرفتن «' + name + '» — ' + fa(rows.length) + ' ردیف'; render();
+        return d.length === size ? page(from + size) : rows;
+      });
+    }
+    return page(0);
+  }
+  let chain = Promise.resolve();
+  BACKUP_TABLES.forEach(function (n) {
+    chain = chain.then(function () { return Promise.resolve().then(function () { return pull(n); }).then(function (rows) { out.tables[n] = rows; }).catch(function () { out.skipped.push(n); }); });
+  });
+  chain.then(function () {
+    const blob = new Blob([JSON.stringify(out)], { type: 'application/json' });
+    const day = new Date().toISOString().slice(0, 10);
+    return saveDataUrl('karrah-backup-' + day + (withFiles ? '-full' : '') + '.json', URL.createObjectURL(blob)).then(function () {
+      S.bkMsg = 'پشتیبان آماده شد (' + fa(Object.keys(out.tables).length) + ' جدول' + (out.skipped.length ? '، ردشده: ' + out.skipped.join('، ') : '') + ').';
+    });
+  }).catch(function () { S.bkMsg = 'گرفتن پشتیبان ناموفق بود.'; }).then(function () { S.busy.backup = false; render(); });
+}
+function backupCard() {
+  if (!S.me || !S.me.isOwner) return null;
+  return h('div', { class: 'detail' }, h('strong', null, 'پشتیبان‌گیری'),
+    h('p', { class: 'meta' }, 'همهٔ اطلاعات برنامه (افراد، کارها، پروژه‌ها، پیام‌ها و ...) را در یک فایل JSON روی دستگاه خودتان ذخیره می‌کند. نسخهٔ «بدون فایل‌ها» سبک است؛ «کامل» عکس و فایل‌های پیوست را هم می‌گیرد و ممکن است چند دقیقه طول بکشد. ایمیل و رمز ورود در این فایل نیست، و جایگزین پشتیبان کامل دیتابیس (pg_dump) نیست.'),
+    h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn small primary', disabled: !!S.busy.backup, onclick: function () { backupRun(false); } }, 'دریافت پشتیبان (بدون فایل‌ها)'),
+      h('button', { type: 'button', class: 'btn small', disabled: !!S.busy.backup, onclick: function () { backupRun(true); } }, 'دریافت پشتیبان کامل (با فایل‌ها)')),
+    S.bkMsg ? h('p', { class: 'meta' }, S.bkMsg) : null);
+}
 function permsCard() {
   if (!S.me || !S.me.isOwner) return null;
   const open = !!S.open.perms, ms = orgPeople().filter(function (p) { return p.role === 'manager' && !p.isOwner; });
@@ -1635,6 +1676,7 @@ function teamView() {
       h('div', { class: 'sec' }, nodes)),
     titleReqSection(),
     permsCard(),
+    backupCard(),
     addPersonForm(),
     pinSection(),
     tgSection()
