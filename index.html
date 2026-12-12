@@ -10,7 +10,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;800&family=Noto+Naskh+Arabic:wght@400;600;700&display=swap">
 <style>
 /* Layout: one column, phone first. Sign-in by username + PIN (Supabase Auth). Status colors carry the workflow: yellow = being worked on, orange = member says done and waits for review, green = approved, red = rejected and back in the queue. */
 :root {
@@ -23,7 +23,8 @@
   --rev-bg: #FFE3CC; --rev-fg: #8F3F00; --rev-line: #F08A2C;
   --rej-bg: #FFE1DF; --rej-fg: #A8211A; --rej-line: #D9534F;
   --shadow: 0 1px 2px rgba(15, 27, 42, .06);
-  --font: 'Vazirmatn', Tahoma, 'Segoe UI', system-ui, sans-serif;
+  --font: 'B Nazanin', 'BNazanin', 'Nazanin', 'Noto Naskh Arabic', 'Vazirmatn', Tahoma, serif;
+  --fsz: 18px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -42,7 +43,7 @@
 html, body { margin: 0; }
 body {
   background: var(--bg); color: var(--ink);
-  font-family: var(--font); font-size: 16px; line-height: 1.75;
+  font-family: var(--font); font-size: var(--fsz, 16px); line-height: 1.75;
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   padding-top: calc(16px + env(safe-area-inset-top, 0px));
@@ -258,7 +259,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.theme = null; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -906,6 +907,7 @@ function header() {
   const m = S.me;
   const who = m ? h('div', { class: 'who' },
     h('span', null, m.name + (m.role === 'manager' ? ' · مسئول' : '')),
+    h('button', { type: 'button', class: 'btn small', onclick: function () { S.tab = 'profile'; render(); } }, 'پروفایل'),
     h('button', { type: 'button', class: 'btn small', onclick: logout }, 'خروج')) : null;
   return h('header', { class: 'top' },
     h('div', { class: 'brand' }, h('h1', null, 'کارراه'),
@@ -1612,6 +1614,7 @@ function personRow(p) {
   const nameVal = S.drafts['rn' + p.id] == null ? p.name : S.drafts['rn' + p.id];
   const detailEl = open ? h('div', { class: 'detail' },
     h('p', { class: 'meta' }, 'نام کاربری: ', h('code', null, p.username || '-')),
+    (p.family || p.education || p.birth) ? h('p', { class: 'meta' }, [p.family ? 'نام خانوادگی: ' + p.family : '', p.education ? 'تحصیلات: ' + p.education : '', p.birth ? 'تاریخ تولد: ' + p.birth : ''].filter(Boolean).join(' · ')) : null,
     p.isOwner && !self ? h('p', { class: 'meta' }, 'این نفر مالک برنامه است. فقط خودش می‌تواند نام و رمزش را عوض کند و کسی نمی‌تواند او را حذف یا به عضو تبدیل کند.') : null,
     p.isOwner && !self ? null : h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); renamePerson(p); } },
       h('div', { class: 'field' }, h('label', { for: 'rname-' + p.id }, 'نام نمایشی'),
@@ -1676,6 +1679,7 @@ function teamView() {
       h('div', { class: 'sec' }, nodes)),
     titleReqSection(),
     permsCard(),
+    themeCard(),
     backupCard(),
     addPersonForm(),
     pinSection(),
@@ -3008,16 +3012,97 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
   return h('div', { style: 'display:grid;gap:20px' }, out);
 }
+const FONTS = {
+  bnazanin: { label: 'بی نازنین (B Nazanin)', stack: "'B Nazanin', 'BNazanin', 'Nazanin', 'Noto Naskh Arabic', 'Vazirmatn', Tahoma, serif", size: '18px' },
+  naskh: { label: 'نسخ (Noto Naskh Arabic)', stack: "'Noto Naskh Arabic', 'B Nazanin', Tahoma, serif", size: '17px' },
+  vazir: { label: 'وزیرمتن (Vazirmatn)', stack: "'Vazirmatn', Tahoma, 'Segoe UI', system-ui, sans-serif", size: '16px' },
+  system: { label: 'فونت سیستم', stack: "Tahoma, 'Segoe UI', system-ui, sans-serif", size: '16px' }
+};
+function applyFont() {
+  const f = FONTS[(S.me && S.me.font) || 'bnazanin'] || FONTS.bnazanin, r = document.documentElement.style;
+  r.setProperty('--font', f.stack); r.setProperty('--fsz', f.size);
+}
+const EDU = ['', 'زیر دیپلم', 'دیپلم', 'کاردانی', 'کارشناسی', 'کارشناسی ارشد', 'دکتری', 'سایر'];
+function faDigits(v) { return String(v || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }); }
+function profileView() {
+  const m = S.me, d = S.drafts.prof || (S.drafts.prof = { name: m.name, family: m.family, edu: m.education, birth: m.birth, font: m.font || 'bnazanin' });
+  return [h('section', { class: 'card form' }, h('h2', null, 'پروفایل من'),
+    h('p', { class: 'meta' }, 'نام کاربری: ', h('code', null, m.username || '-'), ' · عنوان شغلی: ' + (m.title || 'ثبت نشده') + ' (عنوان شغلی را مالک یا مسئولِ بالادستِ مجاز تعیین می‌کند).'),
+    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); saveProfile(); } },
+      h('div', { class: 'field' }, h('label', { for: 'pf-name' }, 'نام'), h('input', { id: 'pf-name', type: 'text', maxlength: '80', autocomplete: 'off', value: d.name, oninput: function (e) { d.name = e.target.value; } })),
+      h('div', { class: 'field' }, h('label', { for: 'pf-fam' }, 'نام خانوادگی'), h('input', { id: 'pf-fam', type: 'text', maxlength: '60', autocomplete: 'off', value: d.family, oninput: function (e) { d.family = e.target.value; } })),
+      h('div', { class: 'field' }, h('label', { for: 'pf-edu' }, 'میزان تحصیلات'),
+        h('select', { id: 'pf-edu', onchange: function (e) { d.edu = e.target.value; } }, EDU.map(function (x) { return h('option', { value: x, selected: x === d.edu }, x || '— انتخاب کنید —'); }))),
+      h('div', { class: 'field' }, h('label', { for: 'pf-birth' }, 'تاریخ تولد (شمسی، مثلاً ۱۳۷۰/۰۵/۱۲)'),
+        h('input', { id: 'pf-birth', class: 'ltr', type: 'text', inputmode: 'numeric', maxlength: '10', autocomplete: 'off', value: d.birth, oninput: function (e) { d.birth = faDigits(e.target.value); } })),
+      h('div', { class: 'field' }, h('label', { for: 'pf-font' }, 'فونت برنامه'),
+        h('select', { id: 'pf-font', onchange: function (e) { d.font = e.target.value; } }, Object.keys(FONTS).map(function (k) { return h('option', { value: k, selected: k === d.font }, FONTS[k].label); })),
+        h('p', { class: 'meta' }, 'فونت «بی نازنین» باید روی خود دستگاه نصب باشد (روی کامپیوتر ویندوز معمولاً هست)؛ اگر نبود، خودکار «نسخ» نمایش داده می‌شود.')),
+      h('div', { class: 'row2' }, h('button', { type: 'submit', class: 'btn primary' }, 'ذخیره'),
+        h('button', { type: 'button', class: 'btn', onclick: function () { delete S.drafts.prof; S.tab = 'tasks'; render(); } }, 'بازگشت'))))];
+}
+function saveProfile() {
+  const d = S.drafts.prof; if (!d) return;
+  const birth = faDigits(d.birth).trim();
+  if (!d.name.trim()) { alertUser('نام را وارد کنید.'); return; }
+  if (birth && !/^[0-9]{4}\/[0-9]{1,2}\/[0-9]{1,2}$/.test(birth)) { alertUser('تاریخ تولد را به شکل ۱۳۷۰/۰۵/۱۲ بنویسید.'); return; }
+  guard(function () { return sb.rpc('profile_save', { p_name: d.name.trim(), p_family: d.family.trim(), p_edu: d.edu, p_birth: birth, p_font: d.font }).then(ok).then(function () {
+    delete S.drafts.prof; showToast('پروفایل ذخیره شد.'); return Promise.all([loadMe(), loadUsers()]); }); });
+}
+/* رنگ اصلی برنامه: از یک «فام» و «غلظت» همهٔ رنگ‌های روشن و تیره ساخته می‌شود (فقط یک تگ style کوچک) */
+const ACCENT_PRESETS = [[190, 75, 'فیروزه‌ای'], [210, 80, 'آبی'], [235, 65, 'نیلی'], [265, 60, 'بنفش'], [320, 60, 'سرخابی'], [350, 70, 'قرمز'], [20, 80, 'نارنجی'], [42, 85, 'کهربایی'], [95, 55, 'سبز لیمویی'], [150, 60, 'سبز'], [170, 70, 'سبزآبی'], [30, 35, 'قهوه‌ای']];
+function themeCss(hh, ss) {
+  const hsl = function (l, s2) { return 'hsl(' + hh + ',' + s2 + '%,' + l + '%)'; };
+  return ':root{--accent:' + hsl(30, ss) + ';--accent-ink:#fff;--accent-soft:' + hsl(92, Math.min(ss, 70)) + '}' +
+    '@media (prefers-color-scheme: dark){:root{--accent:' + hsl(66, Math.min(ss + 5, 90)) + ';--accent-ink:#0b0b0b;--accent-soft:' + hsl(16, Math.min(ss, 60)) + '}}';
+}
+function applyTheme() {
+  let el = document.getElementById('theme-style');
+  if (!el) { el = document.createElement('style'); el.id = 'theme-style'; document.head.appendChild(el); }
+  const t = S.theme;
+  el.textContent = t ? themeCss(t.h, t.s) : '';
+  try { if (t) localStorage.setItem('karrah_theme', JSON.stringify(t)); } catch (e) {}
+}
+try { const sv = JSON.parse(localStorage.getItem('karrah_theme') || 'null'); if (sv && sv.h >= 0 && sv.h <= 360) { S.theme = { h: +sv.h, s: +sv.s || 75 }; } } catch (e) {}
+let loadingTheme = false;
+function loadTheme() {
+  if (!sb || !S.me || loadingTheme) return Promise.resolve();
+  loadingTheme = true;
+  return sb.from('app_settings').select('accent_h,accent_s').maybeSingle().then(function (r) {
+    if (r.error || !r.data) return;
+    const t = { h: Number(r.data.accent_h), s: Number(r.data.accent_s) };
+    if (!S.theme || S.theme.h !== t.h || S.theme.s !== t.s) { S.theme = t; render(); }
+  }).catch(function () {}).then(function () { loadingTheme = false; });
+}
+function themeCard() {
+  if (!S.me || !S.me.isOwner) return null;
+  const t = S.drafts.theme || (S.drafts.theme = { h: S.theme ? S.theme.h : 190, s: S.theme ? S.theme.s : 75 });
+  function preview() { const el = document.getElementById('theme-preview'); if (el) el.style.cssText = 'background:hsl(' + t.h + ',' + t.s + '%,30%);color:#fff;border-radius:10px;padding:10px 14px;display:inline-block'; }
+  return h('div', { class: 'detail' }, h('strong', null, 'رنگ اصلی برنامه'),
+    h('p', { class: 'meta' }, 'رنگ دکمه‌ها و تأکیدها برای همهٔ افراد عوض می‌شود؛ در حالت روشن و تیره خودکار هماهنگ می‌شود. رنگ‌های وضعیت کارها (زرد، نارنجی، سبز، قرمز) ثابت می‌مانند.'),
+    h('div', { class: 'row2' }, ACCENT_PRESETS.map(function (p) {
+      return h('button', { type: 'button', class: 'btn small', title: p[2], 'aria-label': p[2], style: 'background:hsl(' + p[0] + ',' + p[1] + '%,30%);color:#fff;border-color:transparent;min-width:44px', onclick: function () { t.h = p[0]; t.s = p[1]; render(); } }, p[2]);
+    })),
+    h('div', { class: 'field' }, h('label', { for: 'th-h' }, 'فام (کل طیف رنگ)'),
+      h('input', { id: 'th-h', type: 'range', min: '0', max: '360', value: String(t.h), oninput: function (e) { t.h = Number(e.target.value); preview(); } })),
+    h('div', { class: 'field' }, h('label', { for: 'th-s' }, 'غلظت رنگ'),
+      h('input', { id: 'th-s', type: 'range', min: '20', max: '95', value: String(t.s), oninput: function (e) { t.s = Number(e.target.value); preview(); } })),
+    h('p', null, h('span', { id: 'theme-preview', style: 'background:hsl(' + t.h + ',' + t.s + '%,30%);color:#fff;border-radius:10px;padding:10px 14px;display:inline-block' }, 'پیش‌نمایش رنگ اصلی')),
+    h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn small primary', onclick: function () { guard(function () { return sb.rpc('app_theme_set', { h: t.h, s: t.s }).then(ok).then(function () { delete S.drafts.theme; showToast('رنگ برنامه ذخیره شد.'); return loadTheme(); }); }); } }, 'ذخیرهٔ رنگ'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { t.h = 190; t.s = 75; render(); } }, 'بازگشت به رنگ اولیه')));
+}
 function render() {
+  applyFont(); applyTheme();
   if (S.tabDrag) { S.tabLater = true; return; }
   const f = document.activeElement;
   const fid = f && f.id;
@@ -3043,7 +3128,7 @@ function render() {
 const ms = (v) => (v ? Date.parse(v) : null);
 function normStatus(x) { return (x === 'review' || x === 'approved' || x === 'rejected') ? x : 'todo'; }
 function mapProfile(x) {
-  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', deputyUntil: depMs(x.deputy_until), title: String(x.title || ''), createdAt: ms(x.created_at) || 0 };
+  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', deputyUntil: depMs(x.deputy_until), title: String(x.title || ''), createdAt: ms(x.created_at) || 0, family: String(x.family || ''), education: String(x.education || ''), birth: String(x.birth || ''), font: String(x.font || '') };
 }
 function mapTask(x) {
   return {
@@ -3187,7 +3272,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants();
+    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants(); loadTheme();
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -3224,14 +3309,14 @@ function loadNewMessages() {
 }
 function refreshAll() {
   if (!S.me) return;
-  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants();
+  loadTasks(); loadFiles(); loadChat(); loadOpenComments(); watchComments(); loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants(); loadTheme();
   if (isManager()) loadUsers(); else loadMe();
 }
 function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants();
+  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants(); loadTheme();
   if (isManager()) loadUsers();
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
@@ -3246,6 +3331,7 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'projects' }, function () { defer('projects', function () { loadBoards(); loadNeeds(); loadDocs(); loadArchive(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, function () { defer('requests', function () { loadRequests(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_items' }, function () { defer('stock_items', function () { loadStock(); loadNeeds(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, function () { defer('app_settings', loadTheme); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_grants' }, function () { defer('chat_grants', loadChatGrants); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'project_delete_requests' }, function () { defer('project_delete_requests', function () { loadArchive(); loadBoards(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tab_grants' }, function () { defer('tab_grants', loadTabGrants); })
