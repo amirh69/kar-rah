@@ -219,6 +219,23 @@ select { font: inherit; color: inherit; min-height: 44px; padding: 0 10px; borde
 code { direction: ltr; unicode-bidi: embed; background: var(--bg); padding: 0 6px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .bar > i { transition: none; } }
 </style>
+<script>
+/* پیش از اولین نقاشی: رنگ، فونت و نام ذخیره‌شده را اعمال می‌کند تا هنگام رفرش رنگ پیش‌فرض نپرد */
+(function () {
+  try {
+    var d = document.documentElement, t = JSON.parse(localStorage.getItem('karrah_theme') || 'null');
+    if (t && t.h >= 0 && t.h <= 360) {
+      var hh = +t.h, ss = +t.s || 75, hsl = function (l, s2) { return 'hsl(' + hh + ',' + s2 + '%,' + l + '%)'; };
+      window.__themeCss = function (a, b) { hh = a; ss = b; return ':root{--accent:' + hsl(30, ss) + ';--accent-ink:#fff;--accent-soft:' + hsl(92, Math.min(ss, 70)) + '}@media (prefers-color-scheme: dark){:root{--accent:' + hsl(66, Math.min(ss + 5, 90)) + ';--accent-ink:#0b0b0b;--accent-soft:' + hsl(16, Math.min(ss, 60)) + '}}'; };
+      var el = document.createElement('style'); el.id = 'theme-style'; el.textContent = window.__themeCss(hh, ss); document.head.appendChild(el);
+      var mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', 'hsl(' + hh + ',' + ss + '%,30%)');
+    }
+    var n = localStorage.getItem('karrah_appname'); if (n) document.title = n;
+    var f = JSON.parse(localStorage.getItem('karrah_font') || 'null');
+    if (f && f.stack) { d.style.setProperty('--font', f.stack); if (f.size) d.style.setProperty('--fsz', f.size); }
+  } catch (e) {}
+})();
+</script>
 </head>
 <body>
 <div class="page"><div id="app"></div></div>
@@ -265,7 +282,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.theme = null; S.appName = ''; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.pperm = null; S.pkSet = null; S.pkind = 'ready'; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -929,7 +946,7 @@ function tabStoreKey() { return 'karrah-tabs-' + (S.me ? S.me.id : ''); }
 function readTabOrder() { try { const a = JSON.parse(localStorage.getItem(tabStoreKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function writeTabOrder(a) { try { if (a && a.length) localStorage.setItem(tabStoreKey(), JSON.stringify(a)); else localStorage.removeItem(tabStoreKey()); } catch (e) {} }
 function orderTabs(tabs) {
-  tabs = tabs.filter(function (t) { return hasTabG(t[0]); });
+  tabs = tabs.filter(function (t) { return hasTabG(t[0]) && (t[0] !== 'products' || canViewProducts()); });
   tabs = tabs.filter(function (t) { return t[0] === 'stock' ? canViewStock() : t[0] === 'docs' ? !!(S.docProjs && S.docProjs.length) : true; });
   if (!S.tabOrder) S.tabOrder = readTabOrder();
   const pos = {}; S.tabOrder.forEach(function (id, i) { pos[id] = i; });
@@ -984,8 +1001,8 @@ function tabDragStart(e, id) {
 function nav() {
   if (S.tgLoaded && !hasTabG(S.tab)) S.tab = 'tasks';
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
-  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['products', 'محصولات'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['products', 'محصولات'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -1761,20 +1778,27 @@ function groupsPanel(ppl) {
 /* ---- انبار: موجودی، ورود و خروجی اکسل (xlsx بدون کتابخانهٔ بیرونی) و CSV ---- */
 const STOCK_COLS = [['code', 'کد'], ['name', 'نام کالا'], ['unit', 'واحد'], ['qty', 'موجودی'], ['location', 'محل'], ['note', 'توضیح']];
 const mapStock = (x) => ({ kind: String(x.kind || 'stock'), id: x.id, code: String(x.code || ''), name: String(x.name || ''), unit: String(x.unit || ''), qty: Number(x.qty) || 0, location: String(x.location || ''), note: String(x.note || ''), updatedAt: ms(x.updated_at) || 0 });
-function canStock() { return !!S.me && !!(S.sperm && S.sperm.edit); }
+function canStock() { return CK === 'stock' ? (!!S.me && !!(S.sperm && S.sperm.edit)) : canProd(); }
 function canViewStock() { return !!S.me && !!(S.sperm && S.sperm.view); }
+function canProd() { return !!S.me && !!(S.pperm && S.pperm.edit); }
+function canViewProducts() { return !!S.me && !!(S.pperm && S.pperm.view); }
 let loadingStock = false, againStock = false;
 function loadStock() {
   if (!sb || !S.me) return Promise.resolve();
   if (loadingStock) { againStock = true; return Promise.resolve(); }
   loadingStock = true;
   const uid = S.me.id;
-  return sb.rpc('stock_perm').then(function (pr) {
+  return Promise.all([sb.rpc('stock_perm'), sb.rpc('product_perm')]).then(function (prs) {
     if (!S.me || S.me.id !== uid) return { skip: true };
-    const np = pr.error ? { view: false, edit: false } : pr.data, pch = JSON.stringify(np) !== JSON.stringify(S.sperm);
-    S.sperm = np;
-    if (isOwnerMe()) sb.rpc('stock_settings').then(function (x) { if (!x.error && JSON.stringify(x.data) !== JSON.stringify(S.skSet)) { S.skSet = x.data; render(); } });
-    if (!np.view && !hasTabG('ready') && !hasTabG('semi')) { const had = S.stock.length > 0 || !S.sLoaded; S.stock = []; S.sLoaded = true; S.stockErr = false; if (pch || had) render(); return { skip: true }; }
+    const pr = prs[0], pp = prs[1];
+    const np = pr.error ? { view: false, edit: false } : pr.data, pn = pp.error ? { view: false, edit: false } : pp.data;
+    const pch = JSON.stringify(np) !== JSON.stringify(S.sperm) || JSON.stringify(pn) !== JSON.stringify(S.pperm);
+    S.sperm = np; S.pperm = pn;
+    if (isOwnerMe()) {
+      sb.rpc('stock_settings').then(function (x) { if (!x.error && JSON.stringify(x.data) !== JSON.stringify(S.skSet)) { S.skSet = x.data; render(); } });
+      sb.rpc('product_settings').then(function (x) { if (!x.error && JSON.stringify(x.data) !== JSON.stringify(S.pkSet)) { S.pkSet = x.data; render(); } });
+    }
+    if (!np.view && !pn.view) { const had = S.stock.length > 0 || !S.sLoaded; S.stock = []; S.sLoaded = true; S.stockErr = false; if (pch || had) render(); return { skip: true }; }
     if (pch) render();
     return sb.from('stock_items').select('*').order('name', { ascending: true });
   }).then(function (r) {
@@ -1973,23 +1997,24 @@ function deleteStock(it) {
 function stockField(id, label, val, on, extra) {
   return h('div', { class: 'field' }, h('label', { for: id }, label), h('input', Object.assign({ id: id, type: 'text', autocomplete: 'off', value: val == null ? '' : String(val), oninput: function (e) { on(e.target.value); } }, extra || {})));
 }
-function stockSettingsCard() {
-  const cur = S.skSet || { keeper: null, access: [] }, open = !!S.open.sk;
-  const d = S.drafts.sk || (S.drafts.sk = { keeper: cur.keeper || '', access: {}, init: false });
+function stockSettingsCard(prod) {
+  const DK = prod ? 'pk' : 'sk', nm = prod ? 'محصولات' : 'انبار';
+  const cur = (prod ? S.pkSet : S.skSet) || { keeper: null, access: [] }, open = !!S.open[DK];
+  const d = S.drafts[DK] || (S.drafts[DK] = { keeper: cur.keeper || '', access: {}, init: false });
   if (!d.init) { d.init = true; (cur.access || []).forEach(function (id) { d.access[id] = true; }); }
   const ppl = orgPeople().filter(function (p) { return p.id !== S.me.id && !p.isOwner; });
-  const kids = [h('div', { class: 'reqhead' }, h('strong', null, 'مسئول انبار و دسترسی'),
-    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open.sk = !open; render(); } }, open ? 'بستن' : 'تنظیم', icon(open ? 'up' : 'chev'))),
-    h('p', { class: 'meta' }, 'مسئول انبار فعلی: ' + (cur.keeper ? nameOf(cur.keeper) : 'تعیین نشده') + ' · ' + fa((cur.access || []).length) + ' نفر دیگر موجودی را می‌بینند.')];
+  const kids = [h('div', { class: 'reqhead' }, h('strong', null, 'مسئول ' + nm + ' و دسترسی'),
+    h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[DK] = !open; render(); } }, open ? 'بستن' : 'تنظیم', icon(open ? 'up' : 'chev'))),
+    h('p', { class: 'meta' }, 'مسئول ' + nm + ' فعلی: ' + (cur.keeper ? nameOf(cur.keeper) : 'تعیین نشده') + ' · ' + fa((cur.access || []).length) + ' نفر دیگر موجودی را می‌بینند.')];
   if (open) {
     kids.push(h('form', { class: 'form', onsubmit: function (e) { e.preventDefault();
       const ids = Object.keys(d.access).filter(function (k) { return d.access[k] && k !== d.keeper; });
-      d.init = false; delete S.drafts.sk;
-      guard(function () { return sb.rpc('stock_settings_save', { keeper: d.keeper || null, access: ids }).then(ok).then(function () { showToast('تنظیمات انبار ذخیره شد.'); return loadStock(); }); }); } },
-      h('div', { class: 'field' }, h('label', { for: 'sk-keeper' }, 'مسئول انبار (فقط یک نفر؛ می‌تواند موجودی را ویرایش کند)'),
+      d.init = false; delete S.drafts[DK];
+      guard(function () { return sb.rpc(prod ? 'product_settings_save' : 'stock_settings_save', { keeper: d.keeper || null, access: ids }).then(ok).then(function () { showToast('تنظیمات ' + nm + ' ذخیره شد.'); return loadStock(); }); }); } },
+      h('div', { class: 'field' }, h('label', { for: 'sk-keeper' }, 'مسئول ' + nm + ' (فقط یک نفر؛ می‌تواند موجودی را ویرایش کند)'),
         h('select', { id: 'sk-keeper', onchange: function (e) { d.keeper = e.target.value; render(); } },
           [h('option', { value: '', selected: !d.keeper }, 'هیچ‌کس')].concat(ppl.map(function (p) { return h('option', { value: p.id, selected: d.keeper === p.id }, p.name + (p.title ? ' (' + p.title + ')' : '')); })))),
-      h('p', { class: 'sub' }, 'چه کسانی فقط موجودی انبار را ببینند؟'),
+      h('p', { class: 'sub' }, 'چه کسانی فقط موجودی ' + nm + ' را ببینند؟'),
       ppl.filter(function (p) { return p.id !== d.keeper; }).map(function (p) {
         return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.access[p.id], onchange: function (e) { d.access[p.id] = e.target.checked; } }), p.name);
       }),
@@ -2001,20 +2026,26 @@ const SKIND = { stock: { t: 'انبار', one: 'کالا', file: 'anbar' }, read
 let CK = 'stock';
 function kindItems(k) { return S.stock.filter(function (x) { return x.kind === k; }); }
 function stockView(kind) {
-  CK = SKIND[kind] ? kind : 'stock'; const KD = SKIND[CK];
-  if (CK === 'stock' && !canViewStock()) return [h('div', { class: 'empty' }, h('p', null, S.sperm ? 'به انبار دسترسی ندارید. مالک می‌تواند دسترسی بدهد.' : 'در حال بارگذاری…'))];
+  const isP = kind === 'products';
+  CK = isP ? (S.pkind === 'semi' ? 'semi' : 'ready') : 'stock'; const KD = SKIND[CK];
+  if (!isP && !canViewStock()) return [h('div', { class: 'empty' }, h('p', null, S.sperm ? 'به انبار دسترسی ندارید. مالک می‌تواند دسترسی بدهد.' : 'در حال بارگذاری…'))];
+  if (isP && !canViewProducts()) return [h('div', { class: 'empty' }, h('p', null, S.pperm ? 'به محصولات دسترسی ندارید. مالک می‌تواند دسترسی بدهد.' : 'در حال بارگذاری…'))];
   const ed = canStock(), out = [];
+  if (isP) out.push(h('div', { class: 'seg', role: 'group', 'aria-label': 'نوع محصول' }, [['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده']].map(function (k) {
+    return h('button', { type: 'button', 'aria-pressed': String(CK === k[0]), onclick: function () { S.pkind = k[0]; S.stockImport = null; render(); } }, k[1]);
+  })));
   const q = normHead(S.drafts.sq || '');
   const ks = kindItems(CK), list = ks.filter(function (x) { return !q || normHead(x.name + x.code + x.location + x.note).indexOf(q) > -1; });
   out.push(h('section', { class: 'card' }, h('h3', null, KD.t + (ks.length ? ' (' + fa(ks.length) + ' قلم)' : '')),
-    h('p', { class: 'meta' }, ed ? 'شما مسئول انبار هستید: موجودی را دستی یا با فایل اکسل وارد و ویرایش کنید.' : 'موجودی انبار را می‌بینید. ویرایش و ورود فایل فقط برای فردی با عنوان «انباردار» (و مالک) است.'),
+    h('p', { class: 'meta' }, ed ? 'شما مسئول ' + (isP ? 'محصولات' : 'انبار') + ' هستید: موجودی را دستی یا با فایل اکسل وارد و ویرایش کنید.' : 'موجودی انبار را می‌بینید. ویرایش و ورود فایل فقط برای ' + (isP ? 'مسئول محصولات' : 'فردی با عنوان «انباردار»') + ' (و مالک) است.'),
     h('div', { class: 'row2' },
       h('button', { type: 'button', class: 'btn small', onclick: function () { exportStock('xlsx'); } }, 'خروجی اکسل'),
       h('button', { type: 'button', class: 'btn small', onclick: function () { exportStock('csv'); } }, 'خروجی CSV'),
       ed ? h('label', { class: 'btn small', for: 'stock-file' }, icon('plus'), 'ورود از اکسل / CSV') : null,
       ed ? h('input', { id: 'stock-file', type: 'file', accept: '.xlsx,.csv,.txt', hidden: true, onchange: function (e) { const f = e.target.files && e.target.files[0]; e.target.value = ''; pickStockFile(f); } }) : null),
     ed ? h('p', { class: 'meta' }, 'ستون‌های فایل: کد، نام کالا، واحد، موجودی، محل، توضیح (ردیف اول عنوان ستون‌هاست). برای دیدن قالب، یک‌بار «خروجی اکسل» بگیرید.') : null));
-  if (CK === 'stock' && isOwnerMe() && S.skSet) out.push(stockSettingsCard());
+  if (!isP && isOwnerMe() && S.skSet) out.push(stockSettingsCard(false));
+  if (isP && isOwnerMe() && S.pkSet) out.push(stockSettingsCard(true));
   const im = S.stockImport && (S.stockImport.kind || 'stock') === CK ? S.stockImport : null;
   if (ed && im) {
     out.push(h('section', { class: 'card form' }, h('h3', null, 'ورود از فایل «' + im.name + '»'),
@@ -2373,7 +2404,7 @@ function archiveView() {
   return out;
 }
 /* تب‌های اختیاری: پیش‌فرض خاموش؛ مالک/نایب یا مسئولِ بالادست فقط تب‌های خودش را برای زیردست روشن می‌کند (در دیتابیس هم اعمال می‌شود) */
-const GRANTABLE_TABS = [['projects', 'پروژه‌ها'], ['requests', 'درخواست‌ها'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده']];
+const GRANTABLE_TABS = [['projects', 'پروژه‌ها'], ['requests', 'درخواست‌ها'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها']];
 function hasTabG(id) {
   if (!GRANTABLE_TABS.some(function (t) { return t[0] === id; })) return true;
   if (!S.me) return false;
@@ -2387,7 +2418,7 @@ function loadTabGrants() {
     if (r.error) return;
     const rows = r.data || [];
     const was = S.tgLoaded; S.tgLoaded = true;
-    if (JSON.stringify(rows) !== JSON.stringify(S.tabGrants)) { S.tabGrants = rows; render(); loadStock(); } else if (!was) render();
+    if (JSON.stringify(rows) !== JSON.stringify(S.tabGrants)) { S.tabGrants = rows; render(); } else if (!was) render();
   }).catch(function () {}).then(function () { loadingTh = false; });
 }
 function tabGrantsForm(p) {
@@ -3016,10 +3047,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'ready' ? stockView('ready') : S.tab === 'semi' ? stockView('semi') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'ready' ? stockView('ready') : S.tab === 'semi' ? stockView('semi') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
@@ -3033,7 +3064,9 @@ const FONTS = {
 };
 function applyFont() {
   const f = FONTS[(S.me && S.me.font) || 'bnazanin'] || FONTS.bnazanin, r = document.documentElement.style;
-  r.setProperty('--font', f.stack); r.setProperty('--fsz', S.me && S.me.fontSize > 0 ? S.me.fontSize + 'px' : f.size);
+  const sz = S.me && S.me.fontSize > 0 ? S.me.fontSize + 'px' : f.size;
+  r.setProperty('--font', f.stack); r.setProperty('--fsz', sz);
+  try { if (S.me) localStorage.setItem('karrah_font', JSON.stringify({ stack: f.stack, size: sz })); } catch (e) {}
 }
 const EDU = ['', 'زیر دیپلم', 'دیپلم', 'کاردانی', 'کارشناسی', 'کارشناسی ارشد', 'دکتری', 'سایر'];
 function faDigits(v) { return String(v || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }); }
@@ -3069,7 +3102,7 @@ function settingsView() {
         try { localStorage.setItem('karrah_sys', on ? '1' : '0'); } catch (x) {}
         if (on && Notification.permission === 'default') askNotify(); else render(); } }), 'اعلان روی دستگاه (وقتی برنامه در پس‌زمینه است)'),
       h('p', { class: 'meta' }, Notification.permission === 'denied' ? 'مرورگر اعلان را مسدود کرده؛ از تنظیمات سایت در مرورگر باید اجازه بدهید.' : Notification.permission === 'default' ? 'هنوز اجازهٔ مرورگر داده نشده؛ با روشن‌کردن این گزینه از شما اجازه می‌خواهد.' : 'این گزینه فقط برای همین دستگاه است.')) : null,
-    h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { writeTabOrder([]); showToast('ترتیب تب‌ها به حالت پیش‌فرض برگشت.'); render(); } }, 'برگرداندن ترتیب پیش‌فرض تب‌ها'))));
+    h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { S.tabOrder = []; writeTabOrder([]); showToast('ترتیب تب‌ها به حالت پیش‌فرض برگشت.'); render(); } }, 'برگرداندن ترتیب پیش‌فرض تب‌ها'))));
   out.push(pinSection());
   { const tg = tgSection(); if (tg) out.push(tg); }
   if (isOwnerMe()) out.push(h('section', { class: 'card form' }, h('h2', null, 'تنظیمات مالک'), appNameCard(), themeCard(), permsCard(), backupCard()));
@@ -3096,9 +3129,11 @@ function applyTheme() {
   const t = S.theme;
   el.textContent = t ? themeCss(t.h, t.s) : '';
   document.title = S.appName || 'کارراه';
+  try { if (S.appName) localStorage.setItem('karrah_appname', S.appName); else if (S.theme) localStorage.removeItem('karrah_appname'); } catch (e) {}
   const mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', t ? 'hsl(' + t.h + ',' + t.s + '%,30%)' : '#0E6B78');
   try { if (t) localStorage.setItem('karrah_theme', JSON.stringify(t)); } catch (e) {}
 }
+try { S.appName = localStorage.getItem('karrah_appname') || ''; } catch (e) {}
 try { const sv = JSON.parse(localStorage.getItem('karrah_theme') || 'null'); if (sv && sv.h >= 0 && sv.h <= 360) { S.theme = { h: +sv.h, s: +sv.s || 75 }; } } catch (e) {}
 let loadingTheme = false;
 function loadTheme() {
@@ -3389,6 +3424,8 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'org_perms' }, function () { defer('org_perms', function () { loadPerms(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_keeper' }, function () { defer('stock_keeper', function () { loadStock(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_access' }, function () { defer('stock_access', function () { loadStock(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'product_keeper' }, function () { defer('product_keeper', function () { loadStock(); }); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'product_access' }, function () { defer('product_access', function () { loadStock(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'project_needs' }, function () { defer('project_needs', function () { loadNeeds(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'project_docs' }, function () { defer('project_docs', function () { loadDocs(); }); })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'project_doc_access' }, function () { defer('project_doc_access', function () { loadDocs(); }); })
