@@ -58,7 +58,13 @@ button, input { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
 .meta { color: var(--muted); font-size: .9rem; }
-.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: var(--accent); color: var(--accent-ink); padding: 10px 14px; border-radius: 14px; }
+.top h1 { margin: 0; color: inherit; }
+.top .meta { color: inherit; opacity: .85; margin: 0; }
+.top .btn { background: transparent; color: inherit; border-color: currentColor; }
+.top .who span { color: inherit; }
+.brandrow { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.logo { width: 40px; height: 40px; flex: none; }
 .brand { display: grid; gap: 2px; min-width: 0; }
 .who { display: flex; align-items: center; gap: 10px; }
 .who span { font-weight: 600; }
@@ -259,7 +265,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.theme = null; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.theme = null; S.appName = ''; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -324,18 +330,19 @@ function showToast(msg) {
   tt = setTimeout(function () { toastEl.replaceChildren(); }, 5000);
 }
 /* ---------- notifications ---------- */
-const canSys = () => 'Notification' in window && Notification.permission === 'granted';
+function sysPref() { try { return localStorage.getItem('karrah_sys') !== '0'; } catch (e) { return true; } }
+const canSys = () => 'Notification' in window && Notification.permission === 'granted' && sysPref();
 function sysNotify(body, tag) {
   if (!canSys()) return;
   const opts = { body: body, tag: tag || 'karrah', icon: 'icon-192.png', badge: 'icon-192.png', dir: 'rtl', lang: 'fa' };
   try {
-    const n = new Notification('کارراه', opts);   /* کامپیوتر */
+    const n = new Notification(S.appName || 'کارراه', opts);   /* کامپیوتر */
     n.onclick = function () { try { window.focus(); n.close(); } catch (e) {} };
     return;
   } catch (e) { /* اندروید فقط از راه service worker اجازه می‌دهد */ }
   try {
     if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
-      navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.showNotification('کارراه', opts); }).catch(function () {});
+      navigator.serviceWorker.getRegistration().then(function (reg) { if (reg) reg.showNotification(S.appName || 'کارراه', opts); }).catch(function () {});
     }
   } catch (e) {}
 }
@@ -910,8 +917,8 @@ function header() {
     h('button', { type: 'button', class: 'btn small', onclick: function () { S.tab = 'profile'; render(); } }, 'پروفایل'),
     h('button', { type: 'button', class: 'btn small', onclick: logout }, 'خروج')) : null;
   return h('header', { class: 'top' },
-    h('div', { class: 'brand' }, h('h1', null, 'کارراه'),
-      h('p', { class: 'meta' }, !m ? 'برای ادامه وارد شوید' : m.role === 'manager' ? 'وظیفه بسپارید، کارها را تأیید کنید' : 'کارهای شما، یکی‌یکی')),
+    h('div', { class: 'brandrow' }, h('span', { class: 'logo', 'aria-hidden': 'true', html: '<svg viewBox="0 0 40 40" width="40" height="40" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="32" height="32" rx="9"/><path d="M12 21l6 6 11-13"/></svg>' }), h('div', { class: 'brand' }, h('h1', null, S.appName || 'کارراه'),
+      h('p', { class: 'meta' }, !m ? 'برای ادامه وارد شوید' : m.role === 'manager' ? 'وظیفه بسپارید، کارها را تأیید کنید' : 'کارهای شما، یکی‌یکی'))),
     who);
 }
 function reviewable(t) {
@@ -977,8 +984,8 @@ function tabDragStart(e, id) {
 function nav() {
   if (S.tgLoaded && !hasTabG(S.tab)) S.tab = 'tasks';
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
-  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')]]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی']]));
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -1678,12 +1685,7 @@ function teamView() {
       h('p', { class: 'meta' }, isOwnerMe() ? 'ردهٔ هر نفر را شما با «مسئول بالاتر» مشخص می‌کنید؛ هر مسئول یا عضو را می‌شود زیر نظر مسئول دیگر یا خود شما برد. هر مسئول فقط افراد زیر نظر خودش را می‌بیند.' : 'شما و افراد زیر نظر شما. نفر تازه‌ای که اضافه کنید زیر نظر شما قرار می‌گیرد.'),
       h('div', { class: 'sec' }, nodes)),
     titleReqSection(),
-    permsCard(),
-    themeCard(),
-    backupCard(),
-    addPersonForm(),
-    pinSection(),
-    tgSection()
+    addPersonForm()
   ].filter(Boolean);
 }
 
@@ -2997,8 +2999,6 @@ function myWork(m, heading) {
 }
 function memberView() {
   const out = myWork(S.me, 'سلام ' + S.me.name);
-  out.push(pinSection());
-  { const tg = tgSection(); if (tg) out.push(tg); }
   return out;
 }
 
@@ -3012,10 +3012,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
@@ -3029,12 +3029,12 @@ const FONTS = {
 };
 function applyFont() {
   const f = FONTS[(S.me && S.me.font) || 'bnazanin'] || FONTS.bnazanin, r = document.documentElement.style;
-  r.setProperty('--font', f.stack); r.setProperty('--fsz', f.size);
+  r.setProperty('--font', f.stack); r.setProperty('--fsz', S.me && S.me.fontSize > 0 ? S.me.fontSize + 'px' : f.size);
 }
 const EDU = ['', 'زیر دیپلم', 'دیپلم', 'کاردانی', 'کارشناسی', 'کارشناسی ارشد', 'دکتری', 'سایر'];
 function faDigits(v) { return String(v || '').replace(/[۰-۹]/g, function (d) { return String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)); }).replace(/[٠-٩]/g, function (d) { return String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)); }); }
 function profileView() {
-  const m = S.me, d = S.drafts.prof || (S.drafts.prof = { name: m.name, family: m.family, edu: m.education, birth: m.birth, font: m.font || 'bnazanin' });
+  const m = S.me, d = S.drafts.prof || (S.drafts.prof = { name: m.name, family: m.family, edu: m.education, birth: m.birth });
   return [h('section', { class: 'card form' }, h('h2', null, 'پروفایل من'),
     h('p', { class: 'meta' }, 'نام کاربری: ', h('code', null, m.username || '-'), ' · عنوان شغلی: ' + (m.title || 'ثبت نشده') + ' (عنوان شغلی را مالک یا مسئولِ بالادستِ مجاز تعیین می‌کند).'),
     h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); saveProfile(); } },
@@ -3044,18 +3044,39 @@ function profileView() {
         h('select', { id: 'pf-edu', onchange: function (e) { d.edu = e.target.value; } }, EDU.map(function (x) { return h('option', { value: x, selected: x === d.edu }, x || '— انتخاب کنید —'); }))),
       h('div', { class: 'field' }, h('label', { for: 'pf-birth' }, 'تاریخ تولد (شمسی، مثلاً ۱۳۷۰/۰۵/۱۲)'),
         h('input', { id: 'pf-birth', class: 'ltr', type: 'text', inputmode: 'numeric', maxlength: '10', autocomplete: 'off', value: d.birth, oninput: function (e) { d.birth = faDigits(e.target.value); } })),
-      h('div', { class: 'field' }, h('label', { for: 'pf-font' }, 'فونت برنامه'),
-        h('select', { id: 'pf-font', onchange: function (e) { d.font = e.target.value; } }, Object.keys(FONTS).map(function (k) { return h('option', { value: k, selected: k === d.font }, FONTS[k].label); })),
-        h('p', { class: 'meta' }, 'فونت «بی نازنین» باید روی خود دستگاه نصب باشد (روی کامپیوتر ویندوز معمولاً هست)؛ اگر نبود، خودکار «نسخ» نمایش داده می‌شود.')),
       h('div', { class: 'row2' }, h('button', { type: 'submit', class: 'btn primary' }, 'ذخیره'),
         h('button', { type: 'button', class: 'btn', onclick: function () { delete S.drafts.prof; S.tab = 'tasks'; render(); } }, 'بازگشت'))))];
+}
+function settingsView() {
+  const m = S.me, d = S.drafts.set || (S.drafts.set = { font: m.font || 'bnazanin', size: m.fontSize || 0 });
+  const out = [h('section', { class: 'card form' }, h('h2', null, 'تنظیمات'),
+    h('div', { class: 'field' }, h('label', { for: 'st-font' }, 'فونت برنامه'),
+      h('select', { id: 'st-font', onchange: function (e) { d.font = e.target.value; } }, Object.keys(FONTS).map(function (k) { return h('option', { value: k, selected: k === d.font }, FONTS[k].label); })),
+      h('p', { class: 'meta' }, 'فونت «بی نازنین» باید روی خود دستگاه نصب باشد (روی ویندوز معمولاً هست، روی گوشی معمولاً نیست)؛ اگر نبود، خودکار «نسخ» نمایش داده می‌شود.')),
+    h('div', { class: 'field' }, h('label', { for: 'st-size' }, 'اندازهٔ فونت: ' + (d.size ? fa(d.size) : 'پیش‌فرض')),
+      h('input', { id: 'st-size', type: 'range', min: '13', max: '26', value: String(d.size || (FONTS[d.font] ? parseInt(FONTS[d.font].size, 10) : 18)), oninput: function (e) { d.size = Number(e.target.value); const l = e.target.parentNode.querySelector('label'); if (l) l.textContent = 'اندازهٔ فونت: ' + fa(d.size); } })),
+    h('div', { class: 'row2' },
+      h('button', { type: 'button', class: 'btn primary', onclick: function () { const v = { f: d.font, z: d.size || 0 }; guard(function () { return sb.rpc('font_save', { p_font: v.f, p_size: v.z }).then(ok).then(function () { delete S.drafts.set; showToast('ذخیره شد.'); return loadMe(); }); }); } }, 'ذخیره'),
+      h('button', { type: 'button', class: 'btn', onclick: function () { d.size = 0; render(); } }, 'اندازهٔ پیش‌فرض')))];
+  out.push(h('section', { class: 'card form' }, h('h2', null, 'اعلان‌ها و ظاهر'),
+    ('Notification' in window) ? h('div', { class: 'field' },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: Notification.permission === 'granted' && sysPref(), onchange: function (e) {
+        const on = e.target.checked;
+        try { localStorage.setItem('karrah_sys', on ? '1' : '0'); } catch (x) {}
+        if (on && Notification.permission === 'default') askNotify(); else render(); } }), 'اعلان روی دستگاه (وقتی برنامه در پس‌زمینه است)'),
+      h('p', { class: 'meta' }, Notification.permission === 'denied' ? 'مرورگر اعلان را مسدود کرده؛ از تنظیمات سایت در مرورگر باید اجازه بدهید.' : Notification.permission === 'default' ? 'هنوز اجازهٔ مرورگر داده نشده؛ با روشن‌کردن این گزینه از شما اجازه می‌خواهد.' : 'این گزینه فقط برای همین دستگاه است.')) : null,
+    h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { writeTabOrder([]); showToast('ترتیب تب‌ها به حالت پیش‌فرض برگشت.'); render(); } }, 'برگرداندن ترتیب پیش‌فرض تب‌ها'))));
+  out.push(pinSection());
+  { const tg = tgSection(); if (tg) out.push(tg); }
+  if (isOwnerMe()) out.push(h('section', { class: 'card form' }, h('h2', null, 'تنظیمات مالک'), appNameCard(), themeCard(), permsCard(), backupCard()));
+  return out;
 }
 function saveProfile() {
   const d = S.drafts.prof; if (!d) return;
   const birth = faDigits(d.birth).trim();
   if (!d.name.trim()) { alertUser('نام را وارد کنید.'); return; }
   if (birth && !/^[0-9]{4}\/[0-9]{1,2}\/[0-9]{1,2}$/.test(birth)) { alertUser('تاریخ تولد را به شکل ۱۳۷۰/۰۵/۱۲ بنویسید.'); return; }
-  guard(function () { return sb.rpc('profile_save', { p_name: d.name.trim(), p_family: d.family.trim(), p_edu: d.edu, p_birth: birth, p_font: d.font }).then(ok).then(function () {
+  guard(function () { return sb.rpc('profile_save', { p_name: d.name.trim(), p_family: d.family.trim(), p_edu: d.edu, p_birth: birth }).then(ok).then(function () {
     delete S.drafts.prof; showToast('پروفایل ذخیره شد.'); return Promise.all([loadMe(), loadUsers()]); }); });
 }
 /* رنگ اصلی برنامه: از یک «فام» و «غلظت» همهٔ رنگ‌های روشن و تیره ساخته می‌شود (فقط یک تگ style کوچک) */
@@ -3070,6 +3091,8 @@ function applyTheme() {
   if (!el) { el = document.createElement('style'); el.id = 'theme-style'; document.head.appendChild(el); }
   const t = S.theme;
   el.textContent = t ? themeCss(t.h, t.s) : '';
+  document.title = S.appName || 'کارراه';
+  const mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', t ? 'hsl(' + t.h + ',' + t.s + '%,30%)' : '#0E6B78');
   try { if (t) localStorage.setItem('karrah_theme', JSON.stringify(t)); } catch (e) {}
 }
 try { const sv = JSON.parse(localStorage.getItem('karrah_theme') || 'null'); if (sv && sv.h >= 0 && sv.h <= 360) { S.theme = { h: +sv.h, s: +sv.s || 75 }; } } catch (e) {}
@@ -3077,11 +3100,33 @@ let loadingTheme = false;
 function loadTheme() {
   if (!sb || !S.me || loadingTheme) return Promise.resolve();
   loadingTheme = true;
-  return sb.from('app_settings').select('accent_h,accent_s').maybeSingle().then(function (r) {
+  return sb.from('app_settings').select('accent_h,accent_s,app_name').maybeSingle().then(function (r) {
     if (r.error || !r.data) return;
-    const t = { h: Number(r.data.accent_h), s: Number(r.data.accent_s) };
-    if (!S.theme || S.theme.h !== t.h || S.theme.s !== t.s) { S.theme = t; render(); }
+    const t = { h: Number(r.data.accent_h), s: Number(r.data.accent_s) }, nm = String(r.data.app_name || '');
+    if (!S.theme || S.theme.h !== t.h || S.theme.s !== t.s || S.appName !== nm) { S.theme = t; S.appName = nm; render(); }
   }).catch(function () {}).then(function () { loadingTheme = false; });
+}
+function iconPng(size, hh, ss) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'), r = size * 0.22;
+  g.fillStyle = 'hsl(' + hh + ',' + ss + '%,30%)';
+  g.beginPath(); g.moveTo(r, 0); g.arcTo(size, 0, size, size, r); g.arcTo(size, size, 0, size, r); g.arcTo(0, size, 0, 0, r); g.arcTo(0, 0, size, 0, r); g.closePath(); g.fill();
+  g.strokeStyle = '#fff'; g.lineWidth = size * 0.12; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(size * 0.22, size * 0.5); g.lineTo(size * 0.4, size * 0.68); g.lineTo(size * 0.76, size * 0.3); g.stroke();
+  return new Promise(function (res) { cv.toBlob(res, 'image/png'); });
+}
+function downloadIcons(hh, ss) {
+  return [192, 512].reduce(function (p, sz) {
+    return p.then(function () { return iconPng(sz, hh, ss); }).then(function (b) { return saveDataUrl('icon-' + sz + '.png', URL.createObjectURL(b)); }).then(function () { return new Promise(function (r) { setTimeout(r, 600); }); });
+  }, Promise.resolve());
+}
+function appNameCard() {
+  if (!S.me || !S.me.isOwner) return null;
+  const d = S.drafts.appname || (S.drafts.appname = { v: S.appName });
+  return h('div', { class: 'detail' }, h('strong', null, 'نام برنامه'),
+    h('p', { class: 'meta' }, 'نام تیم یا شرکت شما؛ بالای صفحه و در اعلان‌ها برای همه نشان داده می‌شود. خالی = «کارراه».'),
+    h('form', { class: 'form', onsubmit: function (e) { e.preventDefault(); const v = d.v.trim(); guard(function () { return sb.rpc('app_name_set', { n: v }).then(ok).then(function () { delete S.drafts.appname; showToast('نام برنامه ذخیره شد.'); return loadTheme(); }); }); } },
+      h('input', { id: 'app-name', type: 'text', maxlength: '40', autocomplete: 'off', value: d.v, placeholder: 'کارراه', oninput: function (e) { d.v = e.target.value; } }),
+      h('div', null, h('button', { type: 'submit', class: 'btn small primary' }, 'ذخیرهٔ نام'))));
 }
 function themeCard() {
   if (!S.me || !S.me.isOwner) return null;
@@ -3099,7 +3144,9 @@ function themeCard() {
     h('p', null, h('span', { id: 'theme-preview', style: 'background:hsl(' + t.h + ',' + t.s + '%,30%);color:#fff;border-radius:10px;padding:10px 14px;display:inline-block' }, 'پیش‌نمایش رنگ اصلی')),
     h('div', { class: 'row2' },
       h('button', { type: 'button', class: 'btn small primary', onclick: function () { guard(function () { return sb.rpc('app_theme_set', { h: t.h, s: t.s }).then(ok).then(function () { delete S.drafts.theme; showToast('رنگ برنامه ذخیره شد.'); return loadTheme(); }); }); } }, 'ذخیرهٔ رنگ'),
-      h('button', { type: 'button', class: 'btn small', onclick: function () { t.h = 190; t.s = 75; render(); } }, 'بازگشت به رنگ اولیه')));
+      h('button', { type: 'button', class: 'btn small', onclick: function () { t.h = 190; t.s = 75; render(); } }, 'بازگشت به رنگ اولیه'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { downloadIcons(t.h, t.s); } }, 'دریافت آیکن‌ها با این رنگ')),
+    h('p', { class: 'meta' }, 'آیکنِ نصب‌شده روی صفحهٔ گوشی عکس ثابت است. با «دریافت آیکن‌ها» دو فایل icon-192.png و icon-512.png با رنگ بالا ساخته می‌شود؛ آن‌ها را به‌جای فایل‌های هم‌نام در گیت‌هاب بگذارید (و برای دیدنش روی گوشی، برنامه را یک‌بار پاک و دوباره نصب کنید).'));
 }
 function render() {
   applyFont(); applyTheme();
@@ -3128,7 +3175,7 @@ function render() {
 const ms = (v) => (v ? Date.parse(v) : null);
 function normStatus(x) { return (x === 'review' || x === 'approved' || x === 'rejected') ? x : 'todo'; }
 function mapProfile(x) {
-  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', deputyUntil: depMs(x.deputy_until), title: String(x.title || ''), createdAt: ms(x.created_at) || 0, family: String(x.family || ''), education: String(x.education || ''), birth: String(x.birth || ''), font: String(x.font || '') };
+  return { id: x.id, name: String(x.name || ''), role: x.role === 'manager' ? 'manager' : 'member', username: String(x.username || ''), isOwner: !!x.is_owner, parentId: x.parent_id || '', deputyUntil: depMs(x.deputy_until), title: String(x.title || ''), createdAt: ms(x.created_at) || 0, family: String(x.family || ''), education: String(x.education || ''), birth: String(x.birth || ''), font: String(x.font || ''), fontSize: Number(x.font_size) || 0 };
 }
 function mapTask(x) {
   return {
