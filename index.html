@@ -984,8 +984,8 @@ function tabDragStart(e, id) {
 function nav() {
   if (S.tgLoaded && !hasTabG(S.tab)) S.tab = 'tasks';
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
-  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -1760,7 +1760,7 @@ function groupsPanel(ppl) {
 }
 /* ---- انبار: موجودی، ورود و خروجی اکسل (xlsx بدون کتابخانهٔ بیرونی) و CSV ---- */
 const STOCK_COLS = [['code', 'کد'], ['name', 'نام کالا'], ['unit', 'واحد'], ['qty', 'موجودی'], ['location', 'محل'], ['note', 'توضیح']];
-const mapStock = (x) => ({ id: x.id, code: String(x.code || ''), name: String(x.name || ''), unit: String(x.unit || ''), qty: Number(x.qty) || 0, location: String(x.location || ''), note: String(x.note || ''), updatedAt: ms(x.updated_at) || 0 });
+const mapStock = (x) => ({ kind: String(x.kind || 'stock'), id: x.id, code: String(x.code || ''), name: String(x.name || ''), unit: String(x.unit || ''), qty: Number(x.qty) || 0, location: String(x.location || ''), note: String(x.note || ''), updatedAt: ms(x.updated_at) || 0 });
 function canStock() { return !!S.me && !!(S.sperm && S.sperm.edit); }
 function canViewStock() { return !!S.me && !!(S.sperm && S.sperm.view); }
 let loadingStock = false, againStock = false;
@@ -1774,7 +1774,7 @@ function loadStock() {
     const np = pr.error ? { view: false, edit: false } : pr.data, pch = JSON.stringify(np) !== JSON.stringify(S.sperm);
     S.sperm = np;
     if (isOwnerMe()) sb.rpc('stock_settings').then(function (x) { if (!x.error && JSON.stringify(x.data) !== JSON.stringify(S.skSet)) { S.skSet = x.data; render(); } });
-    if (!np.view) { const had = S.stock.length > 0 || !S.sLoaded; S.stock = []; S.sLoaded = true; S.stockErr = false; if (pch || had) render(); return { skip: true }; }
+    if (!np.view && !hasTabG('ready') && !hasTabG('semi')) { const had = S.stock.length > 0 || !S.sLoaded; S.stock = []; S.sLoaded = true; S.stockErr = false; if (pch || had) render(); return { skip: true }; }
     if (pch) render();
     return sb.from('stock_items').select('*').order('name', { ascending: true });
   }).then(function (r) {
@@ -1929,9 +1929,9 @@ function saveBlob(blob, name) {
 }
 function stockDay() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function exportStock(kind) {
-  const rows = stockToRows(S.stock);
-  if (kind === 'csv') saveBlob(csvBlob(rows), 'anbar-' + stockDay() + '.csv');
-  else saveBlob(xlsxBlob(rows), 'anbar-' + stockDay() + '.xlsx');
+  const rows = stockToRows(kindItems(CK)), fn = SKIND[CK].file;
+  if (kind === 'csv') saveBlob(csvBlob(rows), fn + '-' + stockDay() + '.csv');
+  else saveBlob(xlsxBlob(rows), fn + '-' + stockDay() + '.xlsx');
 }
 function pickStockFile(file) {
   if (!file || !canStock()) return;
@@ -1941,7 +1941,7 @@ function pickStockFile(file) {
     : new Promise(function (res, rej) { const fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = rej; fr.readAsArrayBuffer(file); }).then(parseXlsx);
   work.then(rowsToStock).then(function (r) {
     if (!r.items.length) { showToast('در فایل ردیفی با نام کالا پیدا نشد.'); return; }
-    S.stockImport = { name: file.name, items: r.items, skipped: r.skipped, mode: 'merge' }; render();
+    S.stockImport = { name: file.name, items: r.items, skipped: r.skipped, mode: 'merge', kind: CK }; render();
   }).catch(function (e) {
     const m = String((e && e.message) || '');
     showToast(m === 'no name column' ? 'ستون «نام کالا» در ردیف اول فایل پیدا نشد.' : m === 'no inflate' ? 'این مرورگر فایل اکسل را باز نمی‌کند؛ فایل را به CSV تبدیل کنید.' : 'فایل خوانده نشد. اکسل (xlsx) یا CSV بدهید.');
@@ -1951,7 +1951,7 @@ function runStockImport() {
   const im = S.stockImport; if (!im || S.busy.stockimp) return;
   S.busy.stockimp = true;
   guard(function () {
-    return sb.rpc('stock_import', { items: im.items, wipe: im.mode === 'replace' }).then(ok).then(function (r) {
+    return sb.rpc('stock_import', { items: im.items, wipe: im.mode === 'replace', p_kind: im.kind || 'stock' }).then(ok).then(function (r) {
       S.stockImport = null; showToast(fa(r.data) + ' ردیف وارد شد.'); return loadStock();
     });
   }).then(function () { S.busy.stockimp = false; render(); });
@@ -1960,7 +1960,7 @@ function stockRowFromDraft(d) { return { code: (d.code || '').trim().slice(0, 40
 function addStock() {
   const row = stockRowFromDraft(S.drafts.sadd || {});
   if (!row.name) { showToast('نام کالا را بنویسید.'); return; }
-  guard(function () { return sb.from('stock_items').insert(row).then(ok).then(function () { S.drafts.sadd = {}; showToast('به انبار اضافه شد.'); return loadStock(); }); });
+  guard(function () { return sb.from('stock_items').insert(Object.assign({ kind: CK }, row)).then(ok).then(function () { S.drafts.sadd = {}; showToast('به انبار اضافه شد.'); return loadStock(); }); });
 }
 function saveStock(it) {
   const row = stockRowFromDraft(S.drafts['sd' + it.id] || it);
@@ -1997,12 +1997,16 @@ function stockSettingsCard() {
   }
   return h('section', { class: 'card' }, kids);
 }
-function stockView() {
-  if (!canViewStock()) return [h('div', { class: 'empty' }, h('p', null, S.sperm ? 'به انبار دسترسی ندارید. مالک می‌تواند دسترسی بدهد.' : 'در حال بارگذاری…'))];
+const SKIND = { stock: { t: 'انبار', one: 'کالا', file: 'anbar' }, ready: { t: 'انبار محصولات آماده', one: 'محصول', file: 'mahsulat-amade' }, semi: { t: 'انبار محصولات نیمه‌آماده', one: 'محصول', file: 'mahsulat-nimeamade' } };
+let CK = 'stock';
+function kindItems(k) { return S.stock.filter(function (x) { return x.kind === k; }); }
+function stockView(kind) {
+  CK = SKIND[kind] ? kind : 'stock'; const KD = SKIND[CK];
+  if (CK === 'stock' && !canViewStock()) return [h('div', { class: 'empty' }, h('p', null, S.sperm ? 'به انبار دسترسی ندارید. مالک می‌تواند دسترسی بدهد.' : 'در حال بارگذاری…'))];
   const ed = canStock(), out = [];
   const q = normHead(S.drafts.sq || '');
-  const list = S.stock.filter(function (x) { return !q || normHead(x.name + x.code + x.location + x.note).indexOf(q) > -1; });
-  out.push(h('section', { class: 'card' }, h('h3', null, 'انبار' + (S.stock.length ? ' (' + fa(S.stock.length) + ' قلم)' : '')),
+  const ks = kindItems(CK), list = ks.filter(function (x) { return !q || normHead(x.name + x.code + x.location + x.note).indexOf(q) > -1; });
+  out.push(h('section', { class: 'card' }, h('h3', null, KD.t + (ks.length ? ' (' + fa(ks.length) + ' قلم)' : '')),
     h('p', { class: 'meta' }, ed ? 'شما مسئول انبار هستید: موجودی را دستی یا با فایل اکسل وارد و ویرایش کنید.' : 'موجودی انبار را می‌بینید. ویرایش و ورود فایل فقط برای فردی با عنوان «انباردار» (و مالک) است.'),
     h('div', { class: 'row2' },
       h('button', { type: 'button', class: 'btn small', onclick: function () { exportStock('xlsx'); } }, 'خروجی اکسل'),
@@ -2010,8 +2014,8 @@ function stockView() {
       ed ? h('label', { class: 'btn small', for: 'stock-file' }, icon('plus'), 'ورود از اکسل / CSV') : null,
       ed ? h('input', { id: 'stock-file', type: 'file', accept: '.xlsx,.csv,.txt', hidden: true, onchange: function (e) { const f = e.target.files && e.target.files[0]; e.target.value = ''; pickStockFile(f); } }) : null),
     ed ? h('p', { class: 'meta' }, 'ستون‌های فایل: کد، نام کالا، واحد، موجودی، محل، توضیح (ردیف اول عنوان ستون‌هاست). برای دیدن قالب، یک‌بار «خروجی اکسل» بگیرید.') : null));
-  if (isOwnerMe() && S.skSet) out.push(stockSettingsCard());
-  const im = S.stockImport;
+  if (CK === 'stock' && isOwnerMe() && S.skSet) out.push(stockSettingsCard());
+  const im = S.stockImport && (S.stockImport.kind || 'stock') === CK ? S.stockImport : null;
   if (ed && im) {
     out.push(h('section', { class: 'card form' }, h('h3', null, 'ورود از فایل «' + im.name + '»'),
       h('p', null, fa(im.items.length) + ' ردیف آماده است' + (im.skipped ? ' (' + fa(im.skipped) + ' ردیف بدون نام نادیده گرفته شد)' : '') + '. نمونه: ' + im.items.slice(0, 3).map(function (x) { return x.name + ' ×' + fa(x.qty); }).join('، ')),
@@ -2025,7 +2029,7 @@ function stockView() {
   }
   if (ed) {
     const d = S.drafts.sadd || (S.drafts.sadd = {});
-    out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addStock(); } }, h('h3', null, 'کالای تازه'),
+    out.push(h('form', { class: 'card form', onsubmit: function (e) { e.preventDefault(); addStock(); } }, h('h3', null, KD.one + ' تازه'),
       stockField('sa-name', 'نام کالا', d.name, function (v) { d.name = v; }, { maxlength: '120' }),
       h('div', { class: 'row2' },
         stockField('sa-code', 'کد', d.code, function (v) { d.code = v; }, { maxlength: '40' }),
@@ -2033,13 +2037,13 @@ function stockView() {
         stockField('sa-unit', 'واحد (عدد، متر، ورق…)', d.unit, function (v) { d.unit = v; }, { maxlength: '20' })),
       stockField('sa-loc', 'محل نگهداری', d.location, function (v) { d.location = v; }, { maxlength: '60' }),
       stockField('sa-note', 'توضیح', d.note, function (v) { d.note = v; }, { maxlength: '300' }),
-      h('div', null, h('button', { type: 'submit', class: 'btn primary' }, icon('plus'), 'افزودن به انبار'))));
+      h('div', null, h('button', { type: 'submit', class: 'btn primary' }, icon('plus'), 'افزودن به ' + KD.t))));
   }
   out.push(h('section', { class: 'card' },
     h('div', { class: 'field' }, h('label', { for: 'stock-q' }, 'جستجو در انبار'), h('input', { id: 'stock-q', type: 'search', autocomplete: 'off', value: S.drafts.sq || '', oninput: function (e) { S.drafts.sq = e.target.value; render(); } })),
     !S.sLoaded ? h('p', { class: 'meta' }, 'در حال بارگذاری…')
       : S.stockErr ? h('p', { class: 'meta' }, 'خواندن انبار ممکن نشد. schema.sql را دوباره اجرا کنید.')
-      : !list.length ? h('p', { class: 'meta' }, S.stock.length ? 'چیزی پیدا نشد.' : 'انبار خالی است.')
+      : !list.length ? h('p', { class: 'meta' }, ks.length ? 'چیزی پیدا نشد.' : KD.t + ' خالی است.')
       : list.slice(0, 200).map(function (it) {
           const open = ed && S.open['se' + it.id];
           const head = h('div', { class: 'reqhead' }, h('strong', null, it.name), h('span', { class: 'pill ' + (it.qty > 0 ? 'ok' : 'no') }, fa(it.qty) + (it.unit ? ' ' + it.unit : '')),
@@ -2369,7 +2373,7 @@ function archiveView() {
   return out;
 }
 /* تب‌های اختیاری: پیش‌فرض خاموش؛ مالک/نایب یا مسئولِ بالادست فقط تب‌های خودش را برای زیردست روشن می‌کند (در دیتابیس هم اعمال می‌شود) */
-const GRANTABLE_TABS = [['projects', 'پروژه‌ها'], ['requests', 'درخواست‌ها'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها']];
+const GRANTABLE_TABS = [['projects', 'پروژه‌ها'], ['requests', 'درخواست‌ها'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['ready', 'محصولات آماده'], ['semi', 'محصولات نیمه‌آماده']];
 function hasTabG(id) {
   if (!GRANTABLE_TABS.some(function (t) { return t[0] === id; })) return true;
   if (!S.me) return false;
@@ -2383,7 +2387,7 @@ function loadTabGrants() {
     if (r.error) return;
     const rows = r.data || [];
     const was = S.tgLoaded; S.tgLoaded = true;
-    if (JSON.stringify(rows) !== JSON.stringify(S.tabGrants)) { S.tabGrants = rows; render(); } else if (!was) render();
+    if (JSON.stringify(rows) !== JSON.stringify(S.tabGrants)) { S.tabGrants = rows; render(); loadStock(); } else if (!was) render();
   }).catch(function () {}).then(function () { loadingTh = false; });
 }
 function tabGrantsForm(p) {
@@ -3012,10 +3016,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'ready' ? stockView('ready') : S.tab === 'semi' ? stockView('semi') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView() : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'ready' ? stockView('ready') : S.tab === 'semi' ? stockView('semi') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
