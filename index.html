@@ -550,6 +550,10 @@ function fail(e, fallback) {
   if (/password should be|weak password/i.test(m)) return 'رمز ضعیف است. دست‌کم ۶ رقم.';
   if (/rate limit|too many/i.test(m) || (e && e.status === 429)) return 'تلاش‌ها زیاد بود. کمی بعد دوباره امتحان کنید.';
   if (/failed to fetch|network|load failed/i.test(m)) return 'اینترنت قطع است یا سرور در دسترس نیست.';
+  if (/task has no project/i.test(m)) return 'این وظیفه هنوز به هیچ پروژه‌ای وصل نیست. اول در «پروژه و ترتیب انجام» آن را به یک پروژه وصل کنید.';
+  if (/other project/i.test(m)) return 'این دو وظیفه پروژهٔ مشترک ندارند. هر دو را به یک پروژه وصل کنید.';
+  if (/cycle/i.test(m)) return 'این اتصال دور می‌سازد (کار A منتظر B و B منتظر A می‌شود).';
+  if (/self dependency/i.test(m)) return 'یک وظیفه نمی‌تواند پیش‌نیاز خودش باشد.';
   if (/row-level security|not allowed|permission denied|members cannot|invalid status/i.test(m) || c === '42501') return 'دسترسی شما اجازهٔ این کار را ندارد.';
   return fallback;
 }
@@ -1282,6 +1286,7 @@ function taskExtras(t) {
   const k = 'x' + t.id, open = !!S.open[k], fl = filesOf(t.id), cm = S.comments[t.id] || [];
   const out = [];
   if (fl.length) {
+    wantThumbs(fl);
     out.push(h('div', { class: 'thumbs' }, fl.map(function (f) {
       return isImgType(f.mime) && f.thumb
         ? h('button', { type: 'button', class: 'thumb', 'aria-label': 'باز کردن عکس', onclick: function () { openPhoto(f); } }, h('img', { src: f.thumb, alt: f.name }))
@@ -2633,6 +2638,10 @@ function nodeCanvas(key, nodes, edges, opts) {
   });
   const cv = h('div', { class: 'gh' + (opts.onConnect ? ' wiring' : '') + (vert ? ' vert' : ''), style: 'width:' + W + 'px;height:' + H + 'px' }, els);
   cv.insertBefore(svg, cv.firstChild);
+  if (opts.onNodeClick) cv.addEventListener('click', function (ev) {
+    const nd = ev.target.closest ? ev.target.closest('.nd') : null;
+    if (nd && !ev.target.closest('.pt') && cv.contains(nd)) opts.onNodeClick(nd.getAttribute('data-id'));
+  });
   if (opts.allowDisconnect) {
     delBtn = h('button', { type: 'button', class: 'wdel', title: 'قطع اتصال', hidden: true, onclick: function () {
       const w = sel; if (!w) return; sel = null; delBtn.hidden = true; opts.onDisconnect(w.a, w.b); } }, '×');
@@ -2735,6 +2744,19 @@ function flowChart(b, an, viewOnly) {
   const needsOf = function (id) { return b.deps.filter(function (d) { return d.taskId === id; }).map(function (d) { return d.needsId; }); };
   const dependsOn = function (x, target, seen) { if (x === target) return true; if (seen[x]) return false; seen[x] = true; return needsOf(x).some(function (n) { return dependsOn(n, target, seen); }); };
   const save = function (target, needs, msg) {
+    const tp = function (id) { const x = b.tasks.filter(function (y) { return y.id === id; })[0]; return x ? x.projs : []; };
+    if (needs.length) {
+      const bad = needs.filter(function (n) { return n !== target && !tp(target).some(function (pp) { return tp(n).indexOf(pp) >= 0; }); });
+      if (bad.length) {
+        const noP = !tp(target).length ? [target] : bad.filter(function (n) { return !tp(n).length; });
+        if (b.id === 'tasks') { S.tgSel = noP[0] || target; S.open['lk' + S.tgSel] = true; }
+        alertUser(!tp(target).length || bad.some(function (n) { return !tp(n).length; })
+          ? 'اتصال نشد: «' + taskTitle(noP[0]) + '» هنوز به هیچ پروژه‌ای وصل نیست. اتصال فقط بین وظیفه‌های یک پروژه ممکن است؛ هر دو وظیفه را در «پروژه و ترتیب انجام» به یک پروژه وصل کنید.'
+          : 'اتصال نشد: این دو وظیفه پروژهٔ مشترک ندارند. هر دو را به یک پروژه وصل کنید.');
+        if (b.id === 'tasks') render();
+        return;
+      }
+    }
     guard(function () { return sb.rpc('set_task_deps', { tid: target, needs: needs }).then(ok).then(function () { showToast(msg); return Promise.all([loadBoards(), loadTasks()]); }); });
   };
   const opts = viewOnly ? { viewOnly: true } : !isManager() ? {} : {
@@ -2751,16 +2773,49 @@ function flowChart(b, an, viewOnly) {
       save(c, needsOf(c).filter(function (x) { return x !== a; }), 'اتصال قطع شد.');
     }
   };
+  if (b.id === 'tasks' && !viewOnly && isManager()) opts.onNodeClick = function (id) {
+    if (!S.tasks.some(function (x) { return x.id === id; })) return;
+    S.tgSel = id; S.open['lk' + id] = true; render();
+    const el = document.getElementById('tg-edit'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' });
+  };
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۳ · ج';
+const APP_VER = '۱۴۰۵/۰۹/۲۴ · الف';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
     return h('button', { type: 'button', 'aria-pressed': String((k[0] === 'graph') === g), onclick: function () { S.tview = k[0]; render(); } }, k[1]);
   }));
   return [h('div', { class: 'row2', style: 'align-items:center' }, h('strong', null, 'نحوهٔ نمایش وظایف:'), sw)].concat(g ? taskGraphView() : listFn());
+}
+/* وصل‌کردن چند وظیفه یک‌جا به یک پروژه (هر وظیفه می‌تواند عضو چند پروژه باشد) */
+function bulkProjectCard(byId) {
+  if (!S.boards.length) return h('p', { class: 'meta' }, 'برای وصل‌کردن وظایف به پروژه، اول در تب «پروژه‌ها» یک پروژه بسازید.');
+  const d = S.drafts.bulk || (S.drafts.bulk = { pid: S.boards[0].id, all: false, sel: {} });
+  if (!S.boards.some(function (b) { return b.id === d.pid; })) d.pid = S.boards[0].id;
+  const mine = S.tasks.filter(function (t) { return t.status !== 'approved' && controls(t.memberId); });
+  const inProj = function (t) { return (byId[t.id] ? byId[t.id].projs : []).indexOf(d.pid) >= 0; };
+  const noProj = mine.filter(function (t) { return !(byId[t.id] && byId[t.id].projs.length); });
+  const cands = (d.all ? mine : noProj).filter(function (t) { return !inProj(t); });
+  const ids = cands.filter(function (t) { return d.sel[t.id]; }).map(function (t) { return t.id; });
+  return h('section', { class: 'card form' }, h('strong', null, 'وصل‌کردن وظایف به پروژه'),
+    h('p', { class: 'meta' }, noProj.length ? fa(noProj.length) + ' وظیفه هنوز به هیچ پروژه‌ای وصل نیست. پروژه را انتخاب کنید، وظایف را تیک بزنید و «وصل کن» را بزنید. یک وظیفه می‌تواند عضو چند پروژه باشد: دوباره پروژهٔ دیگری انتخاب کنید و «همهٔ وظایف» را روشن کنید.' : 'همهٔ وظایف شما به یک پروژه وصل‌اند. برای افزودن یک وظیفه به پروژهٔ دیگر «همهٔ وظایف» را روشن کنید.'),
+    h('div', { class: 'field' }, h('label', { for: 'bk-p' }, 'پروژه'),
+      h('select', { id: 'bk-p', onchange: function (e) { d.pid = e.target.value; d.sel = {}; render(); } }, S.boards.map(function (b) { return h('option', { value: b.id, selected: b.id === d.pid }, b.name); }))),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.all, onchange: function (e) { d.all = e.target.checked; d.sel = {}; render(); } }), 'همهٔ وظایف (برای افزودن به پروژهٔ دیگر)'),
+    cands.length ? [
+      h('div', { class: 'row2' }, h('button', { type: 'button', class: 'btn small', onclick: function () { cands.forEach(function (t) { d.sel[t.id] = true; }); render(); } }, 'انتخاب همه'),
+        h('button', { type: 'button', class: 'btn small', onclick: function () { d.sel = {}; render(); } }, 'برداشتن انتخاب')),
+      cands.map(function (t) { return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.sel[t.id], onchange: function (e) { d.sel[t.id] = e.target.checked; render(); } }), t.title + ' (' + nameOf(t.memberId) + ')'); }),
+      h('div', null, h('button', { type: 'button', class: 'btn small primary', disabled: !ids.length, onclick: function () {
+        const pid = d.pid, n = ids.length;
+        guard(function () {
+          return ids.reduce(function (p, id) { return p.then(function () { return sb.rpc('link_task_project', { tid: id, pid: pid, on_: true }).then(ok); }); }, Promise.resolve())
+            .then(function () { S.drafts.bulk.sel = {}; showToast(fa(n) + ' وظیفه به پروژه وصل شد.'); return Promise.all([loadBoards(), loadTasks()]); });
+        });
+      } }, 'وصل کن' + (ids.length ? ' (' + fa(ids.length) + ')' : '')))
+    ] : h('p', { class: 'meta' }, d.all ? 'وظیفهٔ دیگری برای افزودن به این پروژه نیست.' : 'وظیفهٔ بدون پروژه‌ای نیست.'));
 }
 function taskGraphView() {
   const out = [], mgr = isManager();
@@ -2778,7 +2833,7 @@ function taskGraphView() {
   const ids = {}; list.forEach(function (t) { ids[t.id] = true; });
   const b = { id: 'tasks', name: 'وظایف', tasks: list, deps: deps.filter(function (d) { return ids[d.taskId] && ids[d.needsId]; }) };
   out.push(h('section', { class: 'sec' }, h('h2', null, 'نمودار وظایف'),
-    h('p', { class: 'meta' }, 'هر کادر یک وظیفه است و پیکان از پیش‌نیاز به کارِ بعدی می‌رود؛ فهرست وظایف سر جایش است و با کلید «فهرست» بالا برمی‌گردید. ' + (mgr ? 'برای ویرایش: از دایرهٔ سمت چپ یک کادر بکشید و روی کادر بعدی رها کنید (اتصال)، روی سیم بزنید و ✕ را بزنید (قطع)، یا وظیفه را پایین صفحه انتخاب و ویرایش کنید. اتصال فقط بین وظیفه‌های یک پروژه ممکن است.' : 'این نمودار برای شما فقط نمایشی است.'))));
+    h('p', { class: 'meta' }, 'هر کادر یک وظیفه است (روی کادر بزنید تا پروژه‌ها و پیش‌نیازهایش پایین باز شود) و پیکان از پیش‌نیاز به کارِ بعدی می‌رود؛ فهرست وظایف سر جایش است و با کلید «فهرست» بالا برمی‌گردید. ' + (mgr ? 'برای ویرایش: از دایرهٔ سمت چپ یک کادر بکشید و روی کادر بعدی رها کنید (اتصال)، روی سیم بزنید و ✕ را بزنید (قطع)، یا وظیفه را پایین صفحه انتخاب و ویرایش کنید. اتصال فقط بین وظیفه‌های یک پروژه ممکن است.' : 'این نمودار برای شما فقط نمایشی است.'))));
   const fl = [];
   if (mgr && Object.keys(people).length > 1) fl.push(h('div', { class: 'field' }, h('label', { for: 'tg-p' }, 'وظایف چه کسی؟'),
     h('select', { id: 'tg-p', onchange: function (e) { S.tgPerson = e.target.value; render(); } },
@@ -2788,13 +2843,14 @@ function taskGraphView() {
   if (!list.length) { out.push(h('div', { class: 'empty' }, h('p', null, 'وظیفه‌ای برای نمایش نیست.'))); return out; }
   const an = analyze(b);
   out.push(h('article', { class: 'card' }, flowChart(b, an, !mgr)));
+  if (mgr) out.push(bulkProjectCard(byId));
   if (mgr) {
     const open = list.filter(function (t) { return t.status !== 'approved' && S.tasks.some(function (x) { return x.id === t.id; }) && controls(t.memberId); });
     if (open.length) {
       if (!S.tgSel || !open.some(function (t) { return t.id === S.tgSel; })) S.tgSel = open[0].id;
       const t = S.tasks.filter(function (x) { return x.id === S.tgSel; })[0], bt = byId[S.tgSel];
       const d = S.drafts['tg' + t.id] || (S.drafts['tg' + t.id] = { title: t.title, days: t.estDays || '' });
-      out.push(h('section', { class: 'card form' }, h('strong', null, 'ویرایش وظیفه'),
+      out.push(h('section', { class: 'card form', id: 'tg-edit' }, h('strong', null, 'ویرایش وظیفه'),
         h('div', { class: 'field' }, h('label', { for: 'tg-sel' }, 'کدام وظیفه؟'),
           h('select', { id: 'tg-sel', onchange: function (e) { S.tgSel = e.target.value; render(); } }, open.map(function (o) { return h('option', { value: o.id, selected: o.id === S.tgSel }, o.title + ' (' + nameOf(o.memberId) + ')'); }))),
         h('div', { class: 'field' }, h('label', { for: 'tg-title' }, 'عنوان'), h('input', { id: 'tg-title', type: 'text', autocomplete: 'off', value: d.title, oninput: function (e) { d.title = e.target.value; } })),
@@ -3396,10 +3452,31 @@ function loadFailed(firstLoad) {
 function loadFiles() {
   if (!sb || !S.me) return Promise.resolve();
   const uid = S.me.id;
-  return sb.from('task_files').select('id,task_id,uploader_id,name,thumb,mime,size,created_at').order('created_at', { ascending: true }).then(function (r) {
+  return sb.from('task_files').select('id,task_id,uploader_id,name,mime,size,created_at').order('created_at', { ascending: true }).then(function (r) {
     if (!S.me || S.me.id !== uid || r.error) return;
-    S.files = r.data.map(mapFile); render();
+    const th = {}; S.files.forEach(function (f) { if (f.thumb) th[f.id] = f.thumb; });
+    S.files = r.data.map(mapFile); S.files.forEach(function (f) { if (th[f.id]) f.thumb = th[f.id]; }); render();
   }).catch(function () {});
+}
+/* عکس‌های کوچک فقط برای کارهایی که روی صفحه‌اند و دسته‌ای گرفته می‌شود، نه برای همهٔ کارها */
+const thumbTried = {}; let thumbTimer = null;
+function wantThumbs(fl) {
+  let any = false;
+  fl.forEach(function (f) { if (isImgType(f.mime) && !f.thumb && !thumbTried[f.id]) { thumbTried[f.id] = 1; any = true; } });
+  if (any && !thumbTimer) thumbTimer = setTimeout(flushThumbs, 60);
+}
+function flushThumbs() {
+  thumbTimer = null; if (!sb || !S.me) return;
+  const uid = S.me.id, ids = Object.keys(thumbTried).filter(function (id) { return thumbTried[id] === 1; }).slice(0, 60);
+  if (!ids.length) return;
+  ids.forEach(function (id) { thumbTried[id] = 2; });
+  sb.from('task_files').select('id,thumb').in('id', ids).then(function (r) {
+    if (!S.me || S.me.id !== uid) return;
+    if (r.error) { ids.forEach(function (id) { delete thumbTried[id]; }); return; }
+    const m = {}; r.data.forEach(function (x) { if (x.thumb) m[x.id] = x.thumb; });
+    let ch = false; S.files.forEach(function (f) { if (m[f.id] && !f.thumb) { f.thumb = m[f.id]; ch = true; } });
+    if (ch) render();
+  }).catch(function () { ids.forEach(function (id) { delete thumbTried[id]; }); });
 }
 function loadComments(tid) {
   if (!sb || !S.me) return Promise.resolve();
@@ -3512,7 +3589,7 @@ function loadMe() {
     const changed = !S.me || S.me.role !== me.role;
     S.me = me; S.meLoaded = true;
     if (changed) startData();
-    loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants(); loadTheme();
+    else { loadTg(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants(); loadTheme(); }
     render();
   }).catch(function (e) { S.failMsg = String((e && e.message) || ''); if (S.meLoaded) loadFailed(false); else { S.failed = true; S.meLoaded = true; render(); } });
 }
@@ -3556,8 +3633,14 @@ function startData() {
   unsubscribe();
   S.tasks = []; S.tLoaded = false; S.users = []; S.uLoaded = !isManager(); S.failed = false;
   resetExtra(); commentSeen = null;
-  loadTasks(); loadFiles(); loadChat(); watchComments(); loadTitleReqs(); loadBoards(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive(); loadTabGrants(); loadTheme();
+  /* اول فقط چیزهایی که صفحهٔ اول لازم دارد؛ بقیه کمی بعد تا وظایف زودتر دیده شوند */
+  const sid = S.me.id;
+  loadTasks(); loadTabGrants(); loadTheme(); loadBoards();
   if (isManager()) loadUsers();
+  setTimeout(function () {
+    if (!S.me || S.me.id !== sid) return;
+    loadFiles(); loadChat(); watchComments(); loadTg(); loadTitleReqs(); loadRequests(); loadStock(); loadGroups(); loadNeeds(); loadDocs(); loadPerms(); loadChatGrants(); loadArchive();
+  }, 250);
   /* Realtime pushes changes. A slow poll covers a dropped connection. */
   channel = sb.channel('karrah-' + S.me.id)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, function () { defer('tasks', function () { loadTasks(); loadBoards(); }); })
@@ -3588,8 +3671,8 @@ function startData() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members' }, function () { defer('group_members', function () { loadGroups(); }); })
     .subscribe(function (status) { S.live = status === 'SUBSCRIBED'; render(); });
   const tick = function () {
-    if (!document.hidden || canSys()) refreshAll();
-    poll = setTimeout(tick, (S.live ? 90000 : 20000) + Math.random() * 10000);
+    if (!document.hidden || canSys()) { if (S.live) { loadTasks(); loadChat(); } else refreshAll(); }
+    poll = setTimeout(tick, (S.live ? 120000 : 20000) + Math.random() * 10000);
   };
   poll = setTimeout(tick, 30000 + Math.random() * 10000);
 }
