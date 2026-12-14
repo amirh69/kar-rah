@@ -225,10 +225,10 @@ code { direction: ltr; unicode-bidi: embed; background: var(--bg); padding: 0 6p
   try {
     var d = document.documentElement, t = JSON.parse(localStorage.getItem('karrah_theme') || 'null');
     if (t && t.h >= 0 && t.h <= 360) {
-      var hh = +t.h, ss = +t.s || 75, hsl = function (l, s2) { return 'hsl(' + hh + ',' + s2 + '%,' + l + '%)'; };
-      window.__themeCss = function (a, b) { hh = a; ss = b; return ':root{--accent:' + hsl(30, ss) + ';--accent-ink:#fff;--accent-soft:' + hsl(92, Math.min(ss, 70)) + '}@media (prefers-color-scheme: dark){:root{--accent:' + hsl(66, Math.min(ss + 5, 90)) + ';--accent-ink:#0b0b0b;--accent-soft:' + hsl(16, Math.min(ss, 60)) + '}}'; };
-      var el = document.createElement('style'); el.id = 'theme-style'; el.textContent = window.__themeCss(hh, ss); document.head.appendChild(el);
-      var mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', 'hsl(' + hh + ',' + ss + '%,30%)');
+      var hh = +t.h, ss = +t.s || 75, ll = +t.l || 30, hsl = function (l, s2) { return 'hsl(' + hh + ',' + s2 + '%,' + l + '%)'; }, lite = (function(h,s,l){s/=100;l/=100;var a=s*Math.min(l,1-l),f=function(n){var k=(n+h/30)%12;return l-a*Math.max(-1,Math.min(k-3,Math.min(9-k,1)))},g=function(v){return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};return 0.2126*g(f(0))+0.7152*g(f(8))+0.0722*g(f(4))>0.4})(hh, ss, ll);
+      var css = ':root{--accent:' + hsl(ll, ss) + ';--accent-ink:' + (lite ? '#111' : '#fff') + ';--accent-soft:' + hsl(92, Math.min(ss, 70)) + '}@media (prefers-color-scheme: dark){:root{--accent:' + hsl(lite ? ll : 66, lite ? ss : Math.min(ss + 5, 90)) + ';--accent-ink:' + (lite ? '#111' : '#0b0b0b') + ';--accent-soft:' + hsl(16, Math.min(ss, 60)) + '}}';
+      var el = document.createElement('style'); el.id = 'theme-style'; el.textContent = css; document.head.appendChild(el);
+      var mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', hsl(ll, ss));
     }
     var n = localStorage.getItem('karrah_appname'); if (n) document.title = n;
     var f = JSON.parse(localStorage.getItem('karrah_font') || 'null');
@@ -3117,45 +3117,60 @@ function saveProfile() {
     delete S.drafts.prof; showToast('پروفایل ذخیره شد.'); return Promise.all([loadMe(), loadUsers()]); }); });
 }
 /* رنگ اصلی برنامه: از یک «فام» و «غلظت» همهٔ رنگ‌های روشن و تیره ساخته می‌شود (فقط یک تگ style کوچک) */
-const ACCENT_PRESETS = [[190, 75, 'فیروزه‌ای'], [210, 80, 'آبی'], [235, 65, 'نیلی'], [265, 60, 'بنفش'], [320, 60, 'سرخابی'], [350, 70, 'قرمز'], [20, 80, 'نارنجی'], [42, 85, 'کهربایی'], [95, 55, 'سبز لیمویی'], [150, 60, 'سبز'], [170, 70, 'سبزآبی'], [30, 35, 'قهوه‌ای']];
-function themeCss(hh, ss) {
+const ACCENT_PRESETS = [[190, 75, 'فیروزه‌ای'], [210, 80, 'آبی'], [235, 65, 'نیلی'], [265, 60, 'بنفش'], [320, 60, 'سرخابی'], [350, 70, 'قرمز'], [20, 80, 'نارنجی'], [42, 85, 'کهربایی'], [52, 95, 'زرد', 50], [95, 55, 'سبز لیمویی'], [150, 60, 'سبز'], [170, 70, 'سبزآبی'], [30, 35, 'قهوه‌ای']];
+function themeCss(hh, ss, ll) {
+  ll = ll || 30; const lite = lightBg(hh, ss, ll);
   const hsl = function (l, s2) { return 'hsl(' + hh + ',' + s2 + '%,' + l + '%)'; };
-  return ':root{--accent:' + hsl(30, ss) + ';--accent-ink:#fff;--accent-soft:' + hsl(92, Math.min(ss, 70)) + '}' +
-    '@media (prefers-color-scheme: dark){:root{--accent:' + hsl(66, Math.min(ss + 5, 90)) + ';--accent-ink:#0b0b0b;--accent-soft:' + hsl(16, Math.min(ss, 60)) + '}}';
+  return ':root{--accent:' + hsl(ll, ss) + ';--accent-ink:' + (lite ? '#111' : '#fff') + ';--accent-soft:' + hsl(92, Math.min(ss, 70)) + '}' +
+    '@media (prefers-color-scheme: dark){:root{--accent:' + hsl(lite ? ll : 66, lite ? ss : Math.min(ss + 5, 90)) + ';--accent-ink:' + (lite ? '#111' : '#0b0b0b') + ';--accent-soft:' + hsl(16, Math.min(ss, 60)) + '}}';
+}
+const lightBg = function (h, s, l){s/=100;l/=100;var a=s*Math.min(l,1-l),f=function(n){var k=(n+h/30)%12;return l-a*Math.max(-1,Math.min(k-3,Math.min(9-k,1)))},g=function(v){return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4)};return 0.2126*g(f(0))+0.7152*g(f(8))+0.0722*g(f(4))>0.4};
+const inkFor = function (t) { return lightBg(t.h, t.s, t.l || 30) ? '#111' : '#fff'; };
+const themeBg = function (t) { return 'hsl(' + t.h + ',' + t.s + '%,' + (t.l || 30) + '%)'; };
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255; const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  let hh = 0, ss = 0;
+  if (d) { ss = d / (1 - Math.abs(2 * l - 1)); hh = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; hh = Math.round(((hh * 60) + 360) % 360); }
+  return { h: hh, s: Math.round(ss * 100), l: Math.round(l * 100) };
+}
+function hslToRgb(hh, ss, ll) {
+  ss /= 100; ll /= 100; const k = function (n) { return (n + hh / 30) % 12; }, a = ss * Math.min(ll, 1 - ll);
+  const f = function (n) { return Math.round(255 * (ll - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1))))); };
+  return [f(0), f(8), f(4)];
 }
 function applyTheme() {
   let el = document.getElementById('theme-style');
   if (!el) { el = document.createElement('style'); el.id = 'theme-style'; document.head.appendChild(el); }
   const t = S.theme;
-  el.textContent = t ? themeCss(t.h, t.s) : '';
+  el.textContent = t ? themeCss(t.h, t.s, t.l) : '';
   document.title = S.appName || 'کارراه';
   try { if (S.appName) localStorage.setItem('karrah_appname', S.appName); else if (S.theme) localStorage.removeItem('karrah_appname'); } catch (e) {}
-  const mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', t ? 'hsl(' + t.h + ',' + t.s + '%,30%)' : '#0E6B78');
+  const mt = document.querySelector('meta[name="theme-color"]'); if (mt) mt.setAttribute('content', t ? themeBg(t) : '#0E6B78');
   try { if (t) localStorage.setItem('karrah_theme', JSON.stringify(t)); } catch (e) {}
 }
 try { S.appName = localStorage.getItem('karrah_appname') || ''; } catch (e) {}
-try { const sv = JSON.parse(localStorage.getItem('karrah_theme') || 'null'); if (sv && sv.h >= 0 && sv.h <= 360) { S.theme = { h: +sv.h, s: +sv.s || 75 }; } } catch (e) {}
+try { const sv = JSON.parse(localStorage.getItem('karrah_theme') || 'null'); if (sv && sv.h >= 0 && sv.h <= 360) { S.theme = { h: +sv.h, s: +sv.s || 75, l: +sv.l || 30 }; } } catch (e) {}
 let loadingTheme = false;
 function loadTheme() {
   if (!sb || !S.me || loadingTheme) return Promise.resolve();
   loadingTheme = true;
-  return sb.from('app_settings').select('accent_h,accent_s,app_name').maybeSingle().then(function (r) {
+  return sb.from('app_settings').select('accent_h,accent_s,accent_l,app_name').maybeSingle().then(function (r) {
     if (r.error || !r.data) return;
-    const t = { h: Number(r.data.accent_h), s: Number(r.data.accent_s) }, nm = String(r.data.app_name || '');
-    if (!S.theme || S.theme.h !== t.h || S.theme.s !== t.s || S.appName !== nm) { S.theme = t; S.appName = nm; render(); }
+    const t = { h: Number(r.data.accent_h), s: Number(r.data.accent_s), l: Number(r.data.accent_l) || 30 }, nm = String(r.data.app_name || '');
+    if (!S.theme || S.theme.h !== t.h || S.theme.s !== t.s || (S.theme.l || 30) !== t.l || S.appName !== nm) { S.theme = t; S.appName = nm; render(); }
   }).catch(function () {}).then(function () { loadingTheme = false; });
 }
-function iconPng(size, hh, ss) {
+function iconPng(size, hh, ss, ll) {
   const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'), r = size * 0.22;
-  g.fillStyle = 'hsl(' + hh + ',' + ss + '%,30%)';
+  g.fillStyle = 'hsl(' + hh + ',' + ss + '%,' + (ll || 30) + '%)';
   g.beginPath(); g.moveTo(r, 0); g.arcTo(size, 0, size, size, r); g.arcTo(size, size, 0, size, r); g.arcTo(0, size, 0, 0, r); g.arcTo(0, 0, size, 0, r); g.closePath(); g.fill();
-  g.strokeStyle = '#fff'; g.lineWidth = size * 0.12; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.strokeStyle = lightBg(hh, ss, ll || 30) ? '#111' : '#fff'; g.lineWidth = size * 0.12; g.lineCap = 'round'; g.lineJoin = 'round';
   g.beginPath(); g.moveTo(size * 0.22, size * 0.5); g.lineTo(size * 0.4, size * 0.68); g.lineTo(size * 0.76, size * 0.3); g.stroke();
   return new Promise(function (res) { cv.toBlob(res, 'image/png'); });
 }
-function downloadIcons(hh, ss) {
+function downloadIcons(hh, ss, ll) {
   return [192, 512].reduce(function (p, sz) {
-    return p.then(function () { return iconPng(sz, hh, ss); }).then(function (b) { return saveDataUrl('icon-' + sz + '.png', URL.createObjectURL(b)); }).then(function () { return new Promise(function (r) { setTimeout(r, 600); }); });
+    return p.then(function () { return iconPng(sz, hh, ss, ll); }).then(function (b) { return saveDataUrl('icon-' + sz + '.png', URL.createObjectURL(b)); }).then(function () { return new Promise(function (r) { setTimeout(r, 600); }); });
   }, Promise.resolve());
 }
 function appNameCard() {
@@ -3169,22 +3184,38 @@ function appNameCard() {
 }
 function themeCard() {
   if (!S.me || !S.me.isOwner) return null;
-  const t = S.drafts.theme || (S.drafts.theme = { h: S.theme ? S.theme.h : 190, s: S.theme ? S.theme.s : 75 });
-  function preview() { const el = document.getElementById('theme-preview'); if (el) el.style.cssText = 'background:hsl(' + t.h + ',' + t.s + '%,30%);color:#fff;border-radius:10px;padding:10px 14px;display:inline-block'; }
+  const t = S.drafts.theme || (S.drafts.theme = { h: S.theme ? S.theme.h : 190, s: S.theme ? S.theme.s : 75, l: S.theme ? (S.theme.l || 30) : 30 });
+  const hex = function () { const c = hslToRgb(t.h, t.s, t.l); return '#' + c.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join(''); };
+  function sync(skip) {
+    const el = document.getElementById('theme-preview'); if (el) el.style.cssText = 'background:' + themeBg(t) + ';color:' + inkFor(t) + ';border-radius:10px;padding:10px 14px;display:inline-block';
+    const c = hslToRgb(t.h, t.s, t.l), set = function (id, v) { const x = document.getElementById(id); if (x && id !== skip) x.value = String(v); };
+    set('th-h', t.h); set('th-s', t.s); set('th-l', t.l); set('th-r', c[0]); set('th-g', c[1]); set('th-b', c[2]); set('th-c', hex());
+  }
+  function apply(x, skip) { t.h = x.h; t.s = Math.max(20, Math.min(95, x.s)); t.l = Math.max(15, Math.min(75, x.l)); sync(skip); }
+  function fromRgb(id) { const g = function (i) { return Number(document.getElementById(i).value); }; apply(rgbToHsl(g('th-r'), g('th-g'), g('th-b')), id); }
+  function fromHex(v) { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(v); if (m) apply(rgbToHsl(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)), 'th-c'); }
+  const c0 = hslToRgb(t.h, t.s, t.l);
+  const sl = function (id, label, min, max, val, fn) { return h('div', { class: 'field' }, h('label', { for: id }, label), h('input', { id: id, type: 'range', min: String(min), max: String(max), value: String(val), oninput: fn })); };
   return h('div', { class: 'detail' }, h('strong', null, 'رنگ اصلی برنامه'),
-    h('p', { class: 'meta' }, 'رنگ دکمه‌ها و تأکیدها برای همهٔ افراد عوض می‌شود؛ در حالت روشن و تیره خودکار هماهنگ می‌شود. رنگ‌های وضعیت کارها (زرد، نارنجی، سبز، قرمز) ثابت می‌مانند.'),
+    h('p', { class: 'meta' }, 'رنگ دکمه‌ها و تأکیدها برای همهٔ افراد عوض می‌شود؛ در حالت روشن و تیره خودکار هماهنگ می‌شود. رنگ‌های وضعیت کارها (زرد، نارنجی، سبز، قرمز) ثابت می‌مانند. رنگ روشن (مثل زرد) خودکار با نوشتهٔ تیره نمایش داده می‌شود.'),
     h('div', { class: 'row2' }, ACCENT_PRESETS.map(function (p) {
-      return h('button', { type: 'button', class: 'btn small', title: p[2], 'aria-label': p[2], style: 'background:hsl(' + p[0] + ',' + p[1] + '%,30%);color:#fff;border-color:transparent;min-width:44px', onclick: function () { t.h = p[0]; t.s = p[1]; render(); } }, p[2]);
+      const l = p[3] || 30;
+      return h('button', { type: 'button', class: 'btn small', title: p[2], 'aria-label': p[2], style: 'background:hsl(' + p[0] + ',' + p[1] + '%,' + l + '%);color:' + (lightBg(p[0], p[1], l) ? '#111' : '#fff') + ';border-color:transparent;min-width:44px', onclick: function () { t.h = p[0]; t.s = p[1]; t.l = l; render(); } }, p[2]);
     })),
-    h('div', { class: 'field' }, h('label', { for: 'th-h' }, 'فام (کل طیف رنگ)'),
-      h('input', { id: 'th-h', type: 'range', min: '0', max: '360', value: String(t.h), oninput: function (e) { t.h = Number(e.target.value); preview(); } })),
-    h('div', { class: 'field' }, h('label', { for: 'th-s' }, 'غلظت رنگ'),
-      h('input', { id: 'th-s', type: 'range', min: '20', max: '95', value: String(t.s), oninput: function (e) { t.s = Number(e.target.value); preview(); } })),
-    h('p', null, h('span', { id: 'theme-preview', style: 'background:hsl(' + t.h + ',' + t.s + '%,30%);color:#fff;border-radius:10px;padding:10px 14px;display:inline-block' }, 'پیش‌نمایش رنگ اصلی')),
+    h('p', { class: 'sub' }, 'ساختن رنگ با ترکیب رنگ‌های اصلی (قرمز، سبز، آبی)؛ مثلاً قرمز و سبز کامل و آبی صفر = زرد'),
+    sl('th-r', 'قرمز', 0, 255, c0[0], function () { fromRgb('th-r'); }),
+    sl('th-g', 'سبز', 0, 255, c0[1], function () { fromRgb('th-g'); }),
+    sl('th-b', 'آبی', 0, 255, c0[2], function () { fromRgb('th-b'); }),
+    h('div', { class: 'field' }, h('label', { for: 'th-c' }, 'یا یک رنگ را مستقیم انتخاب کنید'),
+      h('input', { id: 'th-c', type: 'color', value: hex(), oninput: function (e) { fromHex(e.target.value); } })),
+    sl('th-h', 'فام (کل طیف رنگ)', 0, 360, t.h, function (e) { t.h = Number(e.target.value); sync('th-h'); }),
+    sl('th-s', 'غلظت رنگ', 20, 95, t.s, function (e) { t.s = Number(e.target.value); sync('th-s'); }),
+    sl('th-l', 'روشنی رنگ (تیره ← روشن)', 15, 75, t.l, function (e) { t.l = Number(e.target.value); sync('th-l'); }),
+    h('p', null, h('span', { id: 'theme-preview', style: 'background:' + themeBg(t) + ';color:' + inkFor(t) + ';border-radius:10px;padding:10px 14px;display:inline-block' }, 'پیش‌نمایش رنگ اصلی')),
     h('div', { class: 'row2' },
-      h('button', { type: 'button', class: 'btn small primary', onclick: function () { guard(function () { return sb.rpc('app_theme_set', { h: t.h, s: t.s }).then(ok).then(function () { delete S.drafts.theme; showToast('رنگ برنامه ذخیره شد.'); return loadTheme(); }); }); } }, 'ذخیرهٔ رنگ'),
-      h('button', { type: 'button', class: 'btn small', onclick: function () { t.h = 190; t.s = 75; render(); } }, 'بازگشت به رنگ اولیه'),
-      h('button', { type: 'button', class: 'btn small', onclick: function () { downloadIcons(t.h, t.s); } }, 'دریافت آیکن‌ها با این رنگ')),
+      h('button', { type: 'button', class: 'btn small primary', onclick: function () { guard(function () { return sb.rpc('app_theme_set', { h: t.h, s: t.s, l: t.l }).then(ok).then(function () { delete S.drafts.theme; showToast('رنگ برنامه ذخیره شد.'); return loadTheme(); }); }); } }, 'ذخیرهٔ رنگ'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { t.h = 190; t.s = 75; t.l = 30; render(); } }, 'بازگشت به رنگ اولیه'),
+      h('button', { type: 'button', class: 'btn small', onclick: function () { downloadIcons(t.h, t.s, t.l); } }, 'دریافت آیکن‌ها با این رنگ')),
     h('p', { class: 'meta' }, 'آیکنِ نصب‌شده روی صفحهٔ گوشی عکس ثابت است. با «دریافت آیکن‌ها» دو فایل icon-192.png و icon-512.png با رنگ بالا ساخته می‌شود؛ آن‌ها را به‌جای فایل‌های هم‌نام در گیت‌هاب بگذارید (و برای دیدنش روی گوشی، برنامه را یک‌بار پاک و دوباره نصب کنید).'));
 }
 function render() {
