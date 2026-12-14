@@ -282,7 +282,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.pperm = null; S.pkSet = null; S.pkind = 'ready'; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.pperm = null; S.pkSet = null; S.pkind = 'ready'; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.tview = 'list'; S.tgPerson = ''; S.tgHide = false; S.tgSel = ''; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -1215,6 +1215,69 @@ function delComment(c) {
     return sb.from('task_comments').delete().eq('id', c.id).select('id').then(noRows).then(function () { return loadComments(c.taskId); });
   });
 }
+/* ---- ارتباط هر وظیفه با پروژه‌ها و ترتیب انجام (قبل و بعد) ---- */
+function allDeps() {
+  const out = [], seen = {};
+  S.boards.forEach(function (b) { b.deps.forEach(function (d) { const k = d.taskId + '>' + d.needsId; if (!seen[k]) { seen[k] = true; out.push(d); } }); });
+  return out;
+}
+function boardTask(id) { for (let i = 0; i < S.boards.length; i++) { const t = S.boards[i].tasks.filter(function (x) { return x.id === id; })[0]; if (t) return t; } return null; }
+function taskProjs(id) { const t = boardTask(id); return t ? t.projs : []; }
+function projName(id) { const b = S.boards.filter(function (x) { return x.id === id; })[0]; return b ? b.name : '—'; }
+function taskTitle(id) { const t = boardTask(id) || S.tasks.filter(function (x) { return x.id === id; })[0]; return t ? t.title : '—'; }
+function taskNeeds(id) { return allDeps().filter(function (d) { return d.taskId === id; }).map(function (d) { return d.needsId; }); }
+function taskFollowers(id) { return allDeps().filter(function (d) { return d.needsId === id; }).map(function (d) { return d.taskId; }); }
+function linkSummary(t) {
+  const ps = taskProjs(t.id), nd = taskNeeds(t.id).filter(function (x) { const o = boardTask(x); return o && o.status !== 'approved'; }), fo = taskFollowers(t.id);
+  const bits = [ps.length ? 'پروژه: ' + ps.map(projName).join('، ') : 'بدون پروژه'];
+  if (nd.length) bits.push('منتظر: ' + nd.map(taskTitle).join('، '));
+  if (fo.length) bits.push('جلوی این کارها را می‌گیرد: ' + fo.map(taskTitle).join('، '));
+  return bits.join(' · ');
+}
+function saveTaskLinks(t) {
+  const d = S.drafts['lk' + t.id]; if (!d) return;
+  const needs = Object.keys(d.needs).filter(function (k) { return d.needs[k]; }), after = Object.keys(d.after).filter(function (k) { return d.after[k]; });
+  if (needs.some(function (x) { return after.indexOf(x) >= 0; })) { alertUser('یک کار نمی‌تواند هم قبل و هم بعد از این وظیفه باشد.'); return; }
+  const calls = [{ tid: t.id, needs: needs }];
+  const curAfter = taskFollowers(t.id);
+  after.filter(function (f) { return curAfter.indexOf(f) < 0; }).forEach(function (f) { calls.push({ tid: f, needs: taskNeeds(f).concat([t.id]) }); });
+  curAfter.filter(function (f) { return after.indexOf(f) < 0 && boardTask(f); }).forEach(function (f) { calls.push({ tid: f, needs: taskNeeds(f).filter(function (x) { return x !== t.id; }) }); });
+  guard(function () {
+    return calls.reduce(function (p, c) { return p.then(function () { return sb.rpc('set_task_deps', c).then(ok); }); }, Promise.resolve())
+      .then(function () { delete S.drafts['lk' + t.id]; showToast('ترتیب انجام کارها ذخیره شد.'); return Promise.all([loadBoards(), loadTasks()]); });
+  });
+}
+function taskLinkEditor(t) {
+  const ps = taskProjs(t.id), cands = {};
+  S.boards.forEach(function (b) { if (ps.indexOf(b.id) >= 0) b.tasks.forEach(function (o) { if (o.id !== t.id) cands[o.id] = o; }); });
+  const cl = Object.keys(cands).map(function (id) { return cands[id]; });
+  const d = S.drafts['lk' + t.id] || (S.drafts['lk' + t.id] = { needs: {}, after: {}, init: false });
+  if (!d.init) { d.init = true; taskNeeds(t.id).forEach(function (x) { d.needs[x] = true; }); taskFollowers(t.id).forEach(function (x) { d.after[x] = true; }); }
+  const setProj = function (pid, on) {
+    guard(function () { return sb.rpc('link_task_project', { tid: t.id, pid: pid, on_: on }).then(ok).then(function () { delete S.drafts['lk' + t.id]; showToast(on ? 'وظیفه به پروژه وصل شد.' : 'از پروژه جدا شد.'); return Promise.all([loadBoards(), loadTasks()]); }); });
+  };
+  const canF = function (o) { return controls(o.memberId); };
+  return h('div', { class: 'detail', style: 'flex-basis:100%' },
+    h('strong', null, 'پروژه‌ها و ترتیب انجام «' + t.title + '»'),
+    h('p', { class: 'sub' }, 'این وظیفه به کدام پروژه‌ها مربوط است؟ (هر چند پروژه که بخواهید؛ با تیک‌زدن همان لحظه ذخیره می‌شود)'),
+    S.boards.length ? S.boards.map(function (b) {
+      return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ps.indexOf(b.id) >= 0, onchange: function (e) { setProj(b.id, e.target.checked); } }), b.name);
+    }) : h('p', { class: 'meta' }, 'هنوز پروژه‌ای نیست؛ از تب «پروژه‌ها» بسازید.'),
+    ps.length ? [
+      h('p', { class: 'sub' }, 'قبل از این وظیفه باید انجام شود (پیش‌نیاز):'),
+      cl.length ? cl.map(function (o) { return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.needs[o.id], onchange: function (e) { d.needs[o.id] = e.target.checked; } }), o.title + ' (' + nameOf(o.memberId) + ')'); }) : h('p', { class: 'meta' }, 'وظیفهٔ دیگری در این پروژه‌ها نیست.'),
+      h('p', { class: 'sub' }, 'بعد از این وظیفه انجام شود (این وظیفه جلوی آن‌ها را می‌گیرد):'),
+      cl.filter(canF).length ? cl.filter(canF).map(function (o) { return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!d.after[o.id], onchange: function (e) { d.after[o.id] = e.target.checked; } }), o.title + ' (' + nameOf(o.memberId) + ')'); }) : h('p', { class: 'meta' }, 'وظیفهٔ دیگری در این پروژه‌ها زیر نظر شما نیست.'),
+      h('div', null, h('button', { type: 'button', class: 'btn small primary', onclick: function () { saveTaskLinks(t); } }, 'ذخیرهٔ ترتیب انجام'))
+    ] : h('p', { class: 'meta' }, 'برای تعیین قبل و بعد، اول وظیفه را به یک پروژه وصل کنید.'));
+}
+function taskLinks(t) {
+  if (!isManager() || !controls(t.memberId) || t.status === 'approved') return null;
+  const k = 'lk' + t.id, open = !!S.open[k];
+  return h('div', null, h('small', null, linkSummary(t)),
+    h('div', null, h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open[k] = !open; if (open) delete S.drafts[k]; render(); } }, 'پروژه و ترتیب انجام', icon(open ? 'up' : 'chev'))),
+    open ? taskLinkEditor(t) : null);
+}
 function taskExtras(t) {
   const k = 'x' + t.id, open = !!S.open[k], fl = filesOf(t.id), cm = S.comments[t.id] || [];
   const out = [];
@@ -1575,7 +1638,7 @@ function stateRow(t, sp) {
       t.status === 'rejected' && t.rejectNote ? h('small', null, 'دلیل رد: ' + t.rejectNote) : null,
       jumpWarn(t), passedOver(t, sp),
       targetIsManager(t) && t.createdBy && t.createdBy !== t.memberId ? h('small', null, 'ساخته‌شده توسط ' + nameOf(t.createdBy) + ' · تأیید با او') : null,
-      taskExtras(t)),
+      taskLinks(t), taskExtras(t)),
     controls.length ? h('div', { class: 'ctl' }, controls) : null);
 }
 function detail(m, sp) {
@@ -2533,7 +2596,7 @@ function nodeCanvas(key, nodes, edges, opts) {
   wires.forEach(draw);
   const els = nodes.map(function (n) {
     const head = h('b', { class: 'ndh' }, n.head);
-    const el = h('div', { class: 'nd ' + (n.cls || ''), 'data-id': n.id, style: 'left:' + pos[n.id].x + 'px;top:' + pos[n.id].y + 'px;height:' + BH + 'px', title: n.title },
+    const el = h('div', { class: 'nd ' + (n.cls || ''), 'data-id': n.id, style: 'left:' + pos[n.id].x + 'px;top:' + pos[n.id].y + 'px;height:' + BH + 'px', title: n.tip || n.title },
       h('i', { class: 'pt pin' }), h('i', { class: 'pt pout' }), head,
       h('span', null, n.title.length > 28 ? n.title.slice(0, 27) + '…' : n.title), n.sub ? h('small', null, n.sub) : null);
     let drag = null;
@@ -2664,7 +2727,8 @@ function flowChart(b, an, viewOnly) {
     return { id: t.id, level: lvl[t.id], row: row[t.id], title: t.title,
       cls: (i.done ? 'f-ok' : t.status === 'review' ? 'f-rev' : 'f-wip') + (i.critical ? ' crit' : '') + (late ? ' f-late' : '') + (t.projs.length > 1 ? ' shared' : ''),
       head: i.done ? 'تأیید شد' : t.status === 'review' ? 'منتظر تأیید' : (i.critical ? 'حیاتی · ' : '') + (i.ready ? 'آزاد' : 'منتظر'),
-      sub: nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '') + (t.projs.length > 1 ? ' · مشترک' : '') };
+      sub: nameOf(t.memberId) + (t.estDays ? ' · ' + fa(t.estDays) + ' روز' : '') + ' · ' + (t.projs.length ? t.projs.map(projName).join('، ') : 'بدون پروژه'),
+      tip: t.title + '\nپروژه: ' + (t.projs.length ? t.projs.map(projName).join('، ') : 'بدون پروژه') + (need(t.id).length ? '\nمنتظر: ' + need(t.id).map(taskTitle).join('، ') : '') + (b.deps.some(function (d) { return d.needsId === t.id; }) ? '\nجلوی این کارها را می‌گیرد: ' + b.deps.filter(function (d) { return d.needsId === t.id; }).map(function (d) { return taskTitle(d.taskId); }).join('، ') : '') };
   });
   const edges = b.deps.map(function (d) { const a = an.info[d.needsId], c = an.info[d.taskId]; return { a: d.needsId, b: d.taskId, crit: !!(a && c && a.critical && c.critical), done: !!(a && a.done) }; });
   const canEdit = function (id) { return isManager() && S.tasks.some(function (x) { return x.id === id; }); };
@@ -2688,6 +2752,64 @@ function flowChart(b, an, viewOnly) {
     }
   };
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
+}
+/* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
+const APP_VER = '۱۴۰۵/۰۹/۲۳ · ج';
+function tasksTab(listFn) {
+  const g = S.tview === 'graph';
+  const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
+    return h('button', { type: 'button', 'aria-pressed': String((k[0] === 'graph') === g), onclick: function () { S.tview = k[0]; render(); } }, k[1]);
+  }));
+  return [h('div', { class: 'row2', style: 'align-items:center' }, h('strong', null, 'نحوهٔ نمایش وظایف:'), sw)].concat(g ? taskGraphView() : listFn());
+}
+function taskGraphView() {
+  const out = [], mgr = isManager();
+  if (!S.tLoaded) return [h('p', { class: 'meta' }, 'در حال بارگذاری…')];
+  /* all visible tasks (including the ones outside any project) + all dependencies of every visible project */
+  const byId = {}, deps = [], seenDep = {};
+  S.boards.forEach(function (b) {
+    b.tasks.forEach(function (t) { if (!byId[t.id]) byId[t.id] = t; });
+    b.deps.forEach(function (d) { const k = d.taskId + '>' + d.needsId; if (!seenDep[k]) { seenDep[k] = true; deps.push(d); } });
+  });
+  S.tasks.forEach(function (t) { if (!byId[t.id]) byId[t.id] = { id: t.id, title: t.title, memberId: t.memberId, status: t.status, dueDate: t.dueDate, estDays: t.estDays, projs: [] }; });
+  const people = {}; Object.keys(byId).forEach(function (id) { people[byId[id].memberId] = true; });
+  if (S.tgPerson && !people[S.tgPerson]) S.tgPerson = '';
+  let list = Object.keys(byId).map(function (id) { return byId[id]; }).filter(function (t) { return (!S.tgPerson || t.memberId === S.tgPerson) && (!S.tgHide || t.status !== 'approved'); });
+  const ids = {}; list.forEach(function (t) { ids[t.id] = true; });
+  const b = { id: 'tasks', name: 'وظایف', tasks: list, deps: deps.filter(function (d) { return ids[d.taskId] && ids[d.needsId]; }) };
+  out.push(h('section', { class: 'sec' }, h('h2', null, 'نمودار وظایف'),
+    h('p', { class: 'meta' }, 'هر کادر یک وظیفه است و پیکان از پیش‌نیاز به کارِ بعدی می‌رود؛ فهرست وظایف سر جایش است و با کلید «فهرست» بالا برمی‌گردید. ' + (mgr ? 'برای ویرایش: از دایرهٔ سمت چپ یک کادر بکشید و روی کادر بعدی رها کنید (اتصال)، روی سیم بزنید و ✕ را بزنید (قطع)، یا وظیفه را پایین صفحه انتخاب و ویرایش کنید. اتصال فقط بین وظیفه‌های یک پروژه ممکن است.' : 'این نمودار برای شما فقط نمایشی است.'))));
+  const fl = [];
+  if (mgr && Object.keys(people).length > 1) fl.push(h('div', { class: 'field' }, h('label', { for: 'tg-p' }, 'وظایف چه کسی؟'),
+    h('select', { id: 'tg-p', onchange: function (e) { S.tgPerson = e.target.value; render(); } },
+      [h('option', { value: '' }, 'همه')].concat(Object.keys(people).map(function (id) { return h('option', { value: id, selected: S.tgPerson === id }, nameOf(id)); })))));
+  fl.push(h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!S.tgHide, onchange: function (e) { S.tgHide = e.target.checked; render(); } }), 'وظایف تأییدشده نمایش داده نشوند'));
+  out.push(h('div', { class: 'sec' }, fl));
+  if (!list.length) { out.push(h('div', { class: 'empty' }, h('p', null, 'وظیفه‌ای برای نمایش نیست.'))); return out; }
+  const an = analyze(b);
+  out.push(h('article', { class: 'card' }, flowChart(b, an, !mgr)));
+  if (mgr) {
+    const open = list.filter(function (t) { return t.status !== 'approved' && S.tasks.some(function (x) { return x.id === t.id; }) && controls(t.memberId); });
+    if (open.length) {
+      if (!S.tgSel || !open.some(function (t) { return t.id === S.tgSel; })) S.tgSel = open[0].id;
+      const t = S.tasks.filter(function (x) { return x.id === S.tgSel; })[0], bt = byId[S.tgSel];
+      const d = S.drafts['tg' + t.id] || (S.drafts['tg' + t.id] = { title: t.title, days: t.estDays || '' });
+      out.push(h('section', { class: 'card form' }, h('strong', null, 'ویرایش وظیفه'),
+        h('div', { class: 'field' }, h('label', { for: 'tg-sel' }, 'کدام وظیفه؟'),
+          h('select', { id: 'tg-sel', onchange: function (e) { S.tgSel = e.target.value; render(); } }, open.map(function (o) { return h('option', { value: o.id, selected: o.id === S.tgSel }, o.title + ' (' + nameOf(o.memberId) + ')'); }))),
+        h('div', { class: 'field' }, h('label', { for: 'tg-title' }, 'عنوان'), h('input', { id: 'tg-title', type: 'text', autocomplete: 'off', value: d.title, oninput: function (e) { d.title = e.target.value; } })),
+        h('div', { class: 'field' }, h('label', { for: 'tg-days' }, 'زمان تخمینی (روز)'), h('input', { id: 'tg-days', class: 'ltr', type: 'number', min: '0', max: '365', value: d.days, oninput: function (e) { d.days = e.target.value; } })),
+        h('div', { class: 'row2' },
+          h('button', { type: 'button', class: 'btn small primary', onclick: function () {
+            const title = (d.title || '').trim(); if (!title) { alertUser('عنوان را بنویسید.'); return; }
+            const days = Math.max(0, Math.min(365, parseInt(d.days, 10) || 0)); delete S.drafts['tg' + t.id];
+            guard(function () { return upd(t.id, { title: title, est_days: days }).then(function () { showToast('ذخیره شد.'); return loadBoards(); }); });
+          } }, 'ذخیره'),
+          h('button', { type: 'button', class: 'btn small', onclick: function () { S.tview = 'list'; S.open['m' + t.memberId] = true; render(); } }, 'باز کردن در فهرست (یادداشت، مهلت، اولویت)')),
+        taskLinkEditor(t)));
+    }
+  }
+  return out;
 }
 function boardCard(b) {
   const an = analyze(b), open = S.open['pj' + b.id] !== false && (S.open['pj' + b.id] || S.boards.length === 1);
@@ -3047,10 +3169,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : managerTasksView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : tasksTab(managerTasksView)); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : memberView()); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : tasksTab(memberView)); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
@@ -3104,6 +3226,7 @@ function settingsView() {
       h('p', { class: 'meta' }, Notification.permission === 'denied' ? 'مرورگر اعلان را مسدود کرده؛ از تنظیمات سایت در مرورگر باید اجازه بدهید.' : Notification.permission === 'default' ? 'هنوز اجازهٔ مرورگر داده نشده؛ با روشن‌کردن این گزینه از شما اجازه می‌خواهد.' : 'این گزینه فقط برای همین دستگاه است.')) : null,
     h('div', null, h('button', { type: 'button', class: 'btn small', onclick: function () { S.tabOrder = []; writeTabOrder([]); showToast('ترتیب تب‌ها به حالت پیش‌فرض برگشت.'); render(); } }, 'برگرداندن ترتیب پیش‌فرض تب‌ها'))));
   out.push(pinSection());
+  out.push(h('p', { class: 'meta' }, 'نسخهٔ برنامه: ' + APP_VER + ' (اگر این شماره را نمی‌بینید، فایل تازه هنوز بارگذاری نشده است).'));
   { const tg = tgSection(); if (tg) out.push(tg); }
   if (isOwnerMe()) out.push(h('section', { class: 'card form' }, h('h2', null, 'تنظیمات مالک'), appNameCard(), themeCard(), permsCard(), backupCard()));
   return out;
