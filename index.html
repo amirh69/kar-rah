@@ -2744,12 +2744,23 @@ function flowChart(b, an, viewOnly) {
   b.tasks.forEach(function (t) { L(t.id); });
   const cols = {}; let maxL = 0, maxN = 0;
   b.tasks.forEach(function (t) { (cols[lvl[t.id]] = cols[lvl[t.id]] || []).push(t); maxL = Math.max(maxL, lvl[t.id]); });
+  /* هر کار هم‌ردیف پیش‌نیازش؛ کاری که به چند کار وصل است بین آن‌ها (میانگین ردیف‌ها) می‌نشیند ولی همچنان در ستونِ بعد از آن‌ها */
+  const firstFol = {}; b.tasks.forEach(function (t, ix) { need(t.id).forEach(function (n) { if (firstFol[n] == null) firstFol[n] = ix; }); });
+  const idx = {}; b.tasks.forEach(function (t, ix) { idx[t.id] = ix; });
   for (let k = 0; k <= maxL; k++) {
     const c = cols[k] || [];
-    if (k > 0) c.sort(function (x, y) { const f = function (t) { const ns = need(t.id).filter(function (n) { return row[n] != null; }); return ns.length ? ns.reduce(function (a, n) { return a + row[n]; }, 0) / ns.length : 0; }; return f(x) - f(y); });
-    c.forEach(function (t, i) { row[t.id] = i; }); maxN = Math.max(maxN, c.length);
+    if (k === 0) {
+      c.sort(function (x, y) { const fx = firstFol[x.id] == null ? 1e6 + idx[x.id] : firstFol[x.id], fy = firstFol[y.id] == null ? 1e6 + idx[y.id] : firstFol[y.id]; return fx - fy || idx[x.id] - idx[y.id]; });
+      c.forEach(function (t, i) { row[t.id] = i; });
+    } else {
+      const want = {};
+      c.forEach(function (t) { const ns = need(t.id).filter(function (n) { return row[n] != null; }); want[t.id] = ns.length ? ns.reduce(function (a, n) { return a + row[n]; }, 0) / ns.length : 0; });
+      c.sort(function (x, y) { return want[x.id] - want[y.id] || idx[x.id] - idx[y.id]; });
+      let last = -1;
+      c.forEach(function (t) { const r = Math.max(want[t.id], last + 1); row[t.id] = r; last = r; });
+    }
+    maxN = Math.max(maxN, c.length);
   }
-  for (let k = 0; k <= maxL; k++) { const c = cols[k] || []; /* همه از بالا شروع می‌شوند، نه وسط‌چین */ c.forEach(function (t) { row[t.id] += 0; }); }
   const nodes = b.tasks.map(function (t) {
     const i = an.info[t.id], late = !i.done && t.dueDate && t.dueDate < todayStr();
     return { id: t.id, level: lvl[t.id], row: row[t.id], title: t.title,
@@ -2816,7 +2827,7 @@ function flowChart(b, an, viewOnly) {
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۴ · د';
+const APP_VER = '۱۴۰۵/۰۹/۲۴ · ه';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
