@@ -2749,7 +2749,7 @@ function flowChart(b, an, viewOnly) {
     if (k > 0) c.sort(function (x, y) { const f = function (t) { const ns = need(t.id).filter(function (n) { return row[n] != null; }); return ns.length ? ns.reduce(function (a, n) { return a + row[n]; }, 0) / ns.length : 0; }; return f(x) - f(y); });
     c.forEach(function (t, i) { row[t.id] = i; }); maxN = Math.max(maxN, c.length);
   }
-  for (let k = 0; k <= maxL; k++) { const c = cols[k] || [], off = (maxN - c.length) / 2; c.forEach(function (t) { row[t.id] += off; }); }
+  for (let k = 0; k <= maxL; k++) { const c = cols[k] || []; /* همه از بالا شروع می‌شوند، نه وسط‌چین */ c.forEach(function (t) { row[t.id] += 0; }); }
   const nodes = b.tasks.map(function (t) {
     const i = an.info[t.id], late = !i.done && t.dueDate && t.dueDate < todayStr();
     return { id: t.id, level: lvl[t.id], row: row[t.id], title: t.title,
@@ -2816,7 +2816,7 @@ function flowChart(b, an, viewOnly) {
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۴ · ج';
+const APP_VER = '۱۴۰۵/۰۹/۲۴ · د';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
