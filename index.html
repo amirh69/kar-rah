@@ -2748,12 +2748,27 @@ function flowChart(b, an, viewOnly) {
     if (needs.length) {
       const bad = needs.filter(function (n) { return n !== target && !tp(target).some(function (pp) { return tp(n).indexOf(pp) >= 0; }); });
       if (bad.length) {
-        const noP = !tp(target).length ? [target] : bad.filter(function (n) { return !tp(n).length; });
-        if (b.id === 'tasks') { S.tgSel = noP[0] || target; S.open['lk' + S.tgSel] = true; }
-        alertUser(!tp(target).length || bad.some(function (n) { return !tp(n).length; })
-          ? 'اتصال نشد: «' + taskTitle(noP[0]) + '» هنوز به هیچ پروژه‌ای وصل نیست. اتصال فقط بین وظیفه‌های یک پروژه ممکن است؛ هر دو وظیفه را در «پروژه و ترتیب انجام» به یک پروژه وصل کنید.'
-          : 'اتصال نشد: این دو وظیفه پروژهٔ مشترک ندارند. هر دو را به یک پروژه وصل کنید.');
-        if (b.id === 'tasks') render();
+        /* وظیفه‌ای که پروژه ندارد با اتصال به یک وظیفهٔ پروژه‌دار خودکار عضو همان پروژه(ها) می‌شود */
+        const links = [], seenL = {}; let stuck = null;
+        const addL = function (tid, pid) { const k = tid + '|' + pid; if (!seenL[k]) { seenL[k] = true; links.push({ tid: tid, pid: pid }); } };
+        bad.forEach(function (n) {
+          const pn = tp(n), pt = tp(target);
+          if (!pn.length && !pt.length) stuck = stuck || n;
+          else if (!pn.length) pt.forEach(function (pp) { addL(n, pp); });
+          else pn.forEach(function (pp) { addL(target, pp); });
+        });
+        if (stuck) {
+          if (b.id === 'tasks') { S.tgSel = target; S.open['lk' + target] = true; }
+          alertUser('هیچ‌کدام از این دو وظیفه هنوز به پروژه‌ای وصل نیست. اول یکی را (با کارت «وصل‌کردن وظایف به پروژه» یا با زدن روی کادرش) به یک پروژه وصل کنید؛ بعد اتصال خودکار انجام می‌شود.');
+          if (b.id === 'tasks') render();
+          return;
+        }
+        const note = links.map(function (l) { return '«' + taskTitle(l.tid) + '» به پروژهٔ «' + projName(l.pid) + '»'; }).join('، ');
+        guard(function () {
+          return links.reduce(function (pr, l) { return pr.then(function () { return sb.rpc('link_task_project', { tid: l.tid, pid: l.pid, on_: true }).then(ok); }); }, Promise.resolve())
+            .then(function () { return sb.rpc('set_task_deps', { tid: target, needs: needs }).then(ok); })
+            .then(function () { showToast('اتصال ذخیره شد؛ ' + note + ' اضافه شد.'); return Promise.all([loadBoards(), loadTasks()]); });
+        });
         return;
       }
     }
@@ -2781,7 +2796,7 @@ function flowChart(b, an, viewOnly) {
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۴ · الف';
+const APP_VER = '۱۴۰۵/۰۹/۲۴ · ب';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
