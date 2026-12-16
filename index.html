@@ -2596,48 +2596,61 @@ function nodeCanvas(key, nodes, edges, opts) {
     svg.appendChild(hit);
     wires.push({ a: e.a, b: e.b, el: el, hit: hit });
   });
-  /* مسیر سیم: اگر سیمی از چند ستون/ردیف می‌گذرد، در هر ستونِ میانی از یک راهروی خالی (بین کادرها یا بالا/پایینشان) رد می‌شود تا زیر هیچ کادری نرود */
+  /* مسیر سیم: ابتدا خمِ ساده؛ فقط اگر از زیر کادری بگذرد، در همان ستون‌های لازم از راهروی خالی (بین کادرها یا کنارشان) رد می‌شود و بقیهٔ مسیر ساده می‌ماند */
   const lvOf = {}; nodes.forEach(function (n) { lvOf[n.id] = n.level; });
-  function routeLanes(w, ya, yb, xa, xb) {
-    const la = lvOf[w.a], lb = lvOf[w.b];
-    if (la == null || lb == null || lb - la < 2) return null;
-    const M = 6, out = [];
-    for (let k = la + 1; k < lb; k++) {
-      let lo = 1e9, hi = -1e9, any = false;
-      nodes.forEach(function (n) { if (n.level === k && pos[n.id]) { any = true; const q = pos[n.id]; lo = Math.min(lo, vert ? q.y : q.x); hi = Math.max(hi, vert ? q.y + BH : q.x + BW); } });
-      if (!any) continue;
-      const iv = [];
-      nodes.forEach(function (n) {
-        if (n.id === w.a || n.id === w.b || !pos[n.id]) return;
-        const q = pos[n.id], s0 = vert ? q.y : q.x, s1 = vert ? q.y + BH : q.x + BW;
-        if (s1 < lo - 2 || s0 > hi + 2) return;
-        iv.push(vert ? [q.x - M, q.x + BW + M] : [q.y - M, q.y + BH + M]);
-      });
-      iv.sort(function (u, v) { return u[0] - v[0]; });
-      const mg = []; iv.forEach(function (r) { const l = mg[mg.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else mg.push([r[0], r[1]]); });
-      const f = (k - la) / (lb - la), want = vert ? xa + (xb - xa) * f : ya + (yb - ya) * f;
-      let lane = want;
-      const blk = mg.filter(function (r) { return want > r[0] && want < r[1]; })[0];
-      if (blk) lane = (want - blk[0] < blk[1] - want) ? blk[0] : blk[1];
-      out.push({ lane: lane, lo: lo, hi: hi });
+  const cub = function (out, x0, y0, x1, y1, x2, y2, x3, y3) { for (let i = 1; i <= 20; i++) { const t = i / 20, u = 1 - t; out.push({ x: u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, y: u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3 }); } };
+  function buildWire(xa, ya, xb, yb, cols) {
+    const pts = [{ x: xa, y: ya }]; let px = xa, py = ya, dd = 'M' + px + ' ' + py;
+    cols.forEach(function (r) {
+      if (vert) { const e1 = r.lo, d1 = Math.max(20, Math.abs(e1 - py) / 2); dd += ' C' + px + ' ' + (py + d1) + ' ' + r.lane + ' ' + (e1 - d1) + ' ' + r.lane + ' ' + e1 + ' L' + r.lane + ' ' + r.hi; cub(pts, px, py, px, py + d1, r.lane, e1 - d1, r.lane, e1); pts.push({ x: r.lane, y: r.hi }); px = r.lane; py = r.hi; }
+      else { const e1 = r.hi, d1 = Math.max(20, Math.abs(px - e1) / 2); dd += ' C' + (px - d1) + ' ' + py + ' ' + (e1 + d1) + ' ' + r.lane + ' ' + e1 + ' ' + r.lane + ' L' + r.lo + ' ' + r.lane; cub(pts, px, py, px - d1, py, e1 + d1, r.lane, e1, r.lane); pts.push({ x: r.lo, y: r.lane }); px = r.lo; py = r.lane; }
+    });
+    if (vert) { const d2 = cols.length ? Math.max(20, Math.abs(yb - py) / 2) : Math.max(30, Math.abs(ya - yb) / 2); dd += ' C' + px + ' ' + (py + d2) + ' ' + xb + ' ' + (yb - d2) + ' ' + xb + ' ' + yb; cub(pts, px, py, px, py + d2, xb, yb - d2, xb, yb); }
+    else { const d2 = cols.length ? Math.max(20, Math.abs(px - xb) / 2) : Math.max(46, Math.abs(xa - xb) / 2); dd += ' C' + (px - d2) + ' ' + py + ' ' + (xb + d2) + ' ' + yb + ' ' + xb + ' ' + yb; cub(pts, px, py, px - d2, py, xb + d2, yb, xb, yb); }
+    return { dd: dd, pts: pts };
+  }
+  function firstHit(w, pts) {
+    for (let k = 0; k < nodes.length; k++) {
+      const n = nodes[k]; if (n.id === w.a || n.id === w.b || !pos[n.id]) continue;
+      const q = pos[n.id];
+      for (let i = 0; i < pts.length; i++) { const t = pts[i]; if (t.x > q.x - 3 && t.x < q.x + BW + 3 && t.y > q.y - 3 && t.y < q.y + BH + 3) return n; }
     }
-    return out.length ? out : null;
+    return null;
+  }
+  function laneFor(w, k, ya, yb, xa, xb, la, lb) {
+    const M = 6; let lo = 1e9, hi = -1e9, any = false;
+    nodes.forEach(function (n) { if (n.level === k && pos[n.id]) { any = true; const q = pos[n.id]; lo = Math.min(lo, vert ? q.y : q.x); hi = Math.max(hi, vert ? q.y + BH : q.x + BW); } });
+    if (!any) return null;
+    const iv = [];
+    nodes.forEach(function (n) {
+      if (n.id === w.a || n.id === w.b || !pos[n.id]) return;
+      const q = pos[n.id], s0 = vert ? q.y : q.x, s1 = vert ? q.y + BH : q.x + BW;
+      if (s1 < lo - 2 || s0 > hi + 2) return;
+      iv.push(vert ? [q.x - M, q.x + BW + M] : [q.y - M, q.y + BH + M]);
+    });
+    iv.sort(function (u, v) { return u[0] - v[0]; });
+    const mg = []; iv.forEach(function (r) { const l = mg[mg.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else mg.push([r[0], r[1]]); });
+    const f = (k - la) / (lb - la), want = vert ? xa + (xb - xa) * f : ya + (yb - ya) * f;
+    let lane = want; const blk = mg.filter(function (r) { return want > r[0] && want < r[1]; })[0];
+    if (blk) lane = (want - blk[0] < blk[1] - want) ? blk[0] : blk[1];
+    return { k: k, lane: lane, lo: lo, hi: hi };
   }
   function draw(w) {
     const a = pos[w.a], b = pos[w.b];
     const xa = vert ? a.x + BW / 2 : a.x, ya = vert ? a.y + BH : a.y + BH / 2, xb = vert ? b.x + BW / 2 : b.x + BW, yb = vert ? b.y : b.y + BH / 2;
-    const d = vert ? Math.max(30, Math.abs(ya - yb) / 2) : Math.max(46, Math.abs(xa - xb) / 2);
-    let dd = vert ? 'M' + xa + ' ' + ya + ' C' + xa + ' ' + (ya + d) + ' ' + xb + ' ' + (yb - d) + ' ' + xb + ' ' + yb : 'M' + xa + ' ' + ya + ' C' + (xa - d) + ' ' + ya + ' ' + (xb + d) + ' ' + yb + ' ' + xb + ' ' + yb;
-    const rt = routeLanes(w, ya, yb, xa, xb);
-    if (rt) {
-      let px = xa, py = ya; dd = 'M' + px + ' ' + py;
-      rt.forEach(function (r) {
-        if (vert) { const e1 = r.lo, d1 = Math.max(20, Math.abs(e1 - py) / 2); dd += ' C' + px + ' ' + (py + d1) + ' ' + r.lane + ' ' + (e1 - d1) + ' ' + r.lane + ' ' + e1 + ' L' + r.lane + ' ' + r.hi; px = r.lane; py = r.hi; }
-        else { const e1 = r.hi, d1 = Math.max(20, Math.abs(px - e1) / 2); dd += ' C' + (px - d1) + ' ' + py + ' ' + (e1 + d1) + ' ' + r.lane + ' ' + e1 + ' ' + r.lane + ' L' + r.lo + ' ' + r.lane; px = r.lo; py = r.lane; }
-      });
-      if (vert) { const d2 = Math.max(20, Math.abs(yb - py) / 2); dd += ' C' + px + ' ' + (py + d2) + ' ' + xb + ' ' + (yb - d2) + ' ' + xb + ' ' + yb; }
-      else { const d2 = Math.max(20, Math.abs(px - xb) / 2); dd += ' C' + (px - d2) + ' ' + py + ' ' + (xb + d2) + ' ' + yb + ' ' + xb + ' ' + yb; }
+    let res = buildWire(xa, ya, xb, yb, []);
+    const la = lvOf[w.a], lb = lvOf[w.b];
+    if (la != null && lb != null && lb - la >= 2) {
+      const sel = [];
+      for (let g = 0; g < lb - la; g++) {
+        const hn = firstHit(w, res.pts); if (!hn) break;
+        const k = hn.level; if (!(k > la && k < lb) || sel.some(function (r) { return r.k === k; })) break;
+        const ln = laneFor(w, k, ya, yb, xa, xb, la, lb); if (!ln) break;
+        sel.push(ln); sel.sort(function (u, v) { return u.k - v.k; });
+        res = buildWire(xa, ya, xb, yb, sel);
+      }
     }
+    const dd = res.dd;
     w.el.setAttribute('d', dd); if (w.hit) w.hit.setAttribute('d', dd);
     if (sel === w && delBtn) { delBtn.style.left = ((xa + xb) / 2 - 12) + 'px'; delBtn.style.top = ((ya + yb) / 2 - 12) + 'px'; }
   }
