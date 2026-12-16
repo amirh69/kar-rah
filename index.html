@@ -2563,7 +2563,7 @@ function nodeCanvas(key, nodes, edges, opts) {
   let maxL = 0, maxR = 0; nodes.forEach(function (n) { maxL = Math.max(maxL, n.level); maxR = Math.max(maxR, n.row); });
   /* always one free column on the left and one free row at the bottom, so boxes can be moved and extended */
   const sp = opts.viewOnly ? 0 : 1; /* view-only diagrams arrange themselves: no spare column/row */
-  const W = vert ? Math.round(maxR * CW) + BW + PAD * 2 + CW * sp : (maxL + 1) * (BW + GX) - GX + PAD * 2 + (BW + GX) * sp;
+  let W = vert ? Math.round(maxR * CW) + BW + PAD * 2 + CW * sp : (maxL + 1) * (BW + GX) - GX + PAD * 2 + (BW + GX) * sp;
   let H = vert ? (maxL + 1) * (BH + GY) - GY + PAD * 2 + (BH + GY) * sp : Math.round(maxR * RH) + BH + PAD * 2 + RH * sp;
   const pos = {}, placed = [];
   const dflt = function (n) { return vert ? { x: W - PAD - BW - Math.round(n.row * CW), y: PAD + n.level * (BH + GY) } : { x: W - PAD - BW - n.level * (BW + GX), y: PAD + Math.round(n.row * RH) }; };
@@ -2579,6 +2579,51 @@ function nodeCanvas(key, nodes, edges, opts) {
     while (hits(p) && g++ < 300) p.y += vert ? BH + GY : RH;
     pos[n.id] = p; placed.push(p);
   });
+  /* سیم نباید زیر کادر برود: کادرهای چیدمان‌شدهٔ خودکار که روی مسیر یک سیم افتاده‌اند کنار زده می‌شوند (کادرهایی که کاربر خودش جابه‌جا کرده دست نمی‌خورند) */
+  (function avoidWires() {
+    const isDef = {}; nodes.forEach(function (n) { isDef[n.id] = !(S.npos[pk(n.id)] && !opts.viewOnly); });
+    if (!nodes.some(function (n) { return isDef[n.id]; })) return;
+    const GAP = 10;
+    const samples = function (e) {
+      const a = pos[e.a], b = pos[e.b], out = [];
+      const xa = vert ? a.x + BW / 2 : a.x, ya = vert ? a.y + BH : a.y + BH / 2, xb = vert ? b.x + BW / 2 : b.x + BW, yb = vert ? b.y : b.y + BH / 2;
+      const d = vert ? Math.max(30, Math.abs(ya - yb) / 2) : Math.max(46, Math.abs(xa - xb) / 2);
+      const c1x = vert ? xa : xa - d, c1y = vert ? ya + d : ya, c2x = vert ? xb : xb + d, c2y = vert ? yb - d : yb;
+      for (let i = 0; i <= 48; i++) { const t = i / 48, u = 1 - t; out.push({ x: u * u * u * xa + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * xb, y: u * u * u * ya + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * yb }); }
+      return out;
+    };
+    for (let pass = 0; pass < 16; pass++) {
+      let changed = false;
+      edges.forEach(function (e) {
+        if (!pos[e.a] || !pos[e.b]) return;
+        const pts = samples(e);
+        nodes.forEach(function (n) {
+          if (n.id === e.a || n.id === e.b || !isDef[n.id]) return;
+          const p = pos[n.id];
+          const ins = pts.filter(function (q) { return q.x > p.x - GAP && q.x < p.x + BW + GAP && q.y > p.y - GAP && q.y < p.y + BH + GAP; });
+          if (!ins.length) return;
+          if (!vert) p.y = Math.max.apply(null, ins.map(function (q) { return q.y; })) + GAP;
+          else p.x = Math.min.apply(null, ins.map(function (q) { return q.x; })) - GAP - BW;
+          changed = true;
+        });
+      });
+      /* کادرهای یک ستون/ردیف روی هم نیفتند */
+      const grp = {}; nodes.forEach(function (n) { if (isDef[n.id]) (grp[n.level] = grp[n.level] || []).push(n); });
+      Object.keys(grp).forEach(function (k) {
+        const g = grp[k].slice().sort(function (x, y) { return vert ? pos[y.id].x - pos[x.id].x : pos[x.id].y - pos[y.id].y; });
+        for (let i = 1; i < g.length; i++) {
+          const pr = pos[g[i - 1].id], cu = pos[g[i].id];
+          if (!vert && cu.y < pr.y + BH + 8) { cu.y = pr.y + BH + 8; changed = true; }
+          if (vert && cu.x > pr.x - BW - 8) { cu.x = pr.x - BW - 8; changed = true; }
+        }
+      });
+      if (!changed) break;
+    }
+    if (vert) {
+      let mn = 1e9; nodes.forEach(function (n) { mn = Math.min(mn, pos[n.id].x); });
+      if (mn < PAD) { const sh = PAD - mn; nodes.forEach(function (n) { pos[n.id].x += sh; }); W += sh; }
+    }
+  })();
   let bottom = 0; placed.forEach(function (q) { bottom = Math.max(bottom, q.y + BH); });
   H = Math.max(H, bottom + PAD + (vert ? BH + GY : RH) * sp);
   const NS = 'http://www.w3.org/2000/svg';
@@ -2744,22 +2789,35 @@ function flowChart(b, an, viewOnly) {
   b.tasks.forEach(function (t) { L(t.id); });
   const cols = {}; let maxL = 0, maxN = 0;
   b.tasks.forEach(function (t) { (cols[lvl[t.id]] = cols[lvl[t.id]] || []).push(t); maxL = Math.max(maxL, lvl[t.id]); });
-  /* هر کار هم‌ردیف پیش‌نیازش؛ کاری که به چند کار وصل است بین آن‌ها (میانگین ردیف‌ها) می‌نشیند ولی همچنان در ستونِ بعد از آن‌ها */
-  const firstFol = {}; b.tasks.forEach(function (t, ix) { need(t.id).forEach(function (n) { if (firstFol[n] == null) firstFol[n] = ix; }); });
-  const idx = {}; b.tasks.forEach(function (t, ix) { idx[t.id] = ix; });
-  for (let k = 0; k <= maxL; k++) {
-    const c = cols[k] || [];
-    if (k === 0) {
-      c.sort(function (x, y) { const fx = firstFol[x.id] == null ? 1e6 + idx[x.id] : firstFol[x.id], fy = firstFol[y.id] == null ? 1e6 + idx[y.id] : firstFol[y.id]; return fx - fy || idx[x.id] - idx[y.id]; });
-      c.forEach(function (t, i) { row[t.id] = i; });
-    } else {
-      const want = {};
-      c.forEach(function (t) { const ns = need(t.id).filter(function (n) { return row[n] != null; }); want[t.id] = ns.length ? ns.reduce(function (a, n) { return a + row[n]; }, 0) / ns.length : 0; });
-      c.sort(function (x, y) { return want[x.id] - want[y.id] || idx[x.id] - idx[y.id]; });
+  /* چیدمان: هر کار هم‌ردیف پیش‌نیازش؛ کارِ وصل به چند کار بین آن‌ها؛ و سیمی که از یک ستون می‌گذرد
+     در آن ستون «جای رزرو» می‌گیرد تا هیچ کادری روی مسیر سیم نیفتد (چند دور تکرار تا جای سیم‌ها جا بیفتد) */
+  const firstFol = {}, idx = {}, wiresL = [];
+  b.tasks.forEach(function (t, ix) { idx[t.id] = ix; need(t.id).forEach(function (n) { if (firstFol[n] == null) firstFol[n] = ix; wiresL.push({ a: n, b: t.id }); }); });
+  wiresL.forEach(function (w) { if (lvl[w.a] == null || lvl[w.b] == null) w.skip = true; });
+  const guess = {};
+  for (let it = 0; it < 4; it++) {
+    for (let k = 0; k <= maxL; k++) {
+      const c = cols[k] || [];
+      if (k === 0) {
+        if (it === 0) c.sort(function (x, y) { const fx = firstFol[x.id] == null ? 1e6 + idx[x.id] : firstFol[x.id], fy = firstFol[y.id] == null ? 1e6 + idx[y.id] : firstFol[y.id]; return fx - fy || idx[x.id] - idx[y.id]; });
+        c.forEach(function (t, i) { row[t.id] = i; });
+        continue;
+      }
+      const items = [];
+      c.forEach(function (t) {
+        const ns = need(t.id).filter(function (n) { return row[n] != null && lvl[n] < k; });
+        items.push({ t: t, w: ns.length ? ns.reduce(function (a, n) { return a + row[n]; }, 0) / ns.length : 0, o: idx[t.id] });
+      });
+      wiresL.forEach(function (w) {
+        if (w.skip || !(lvl[w.a] < k && k < lvl[w.b])) return;
+        const rs = row[w.a], rt = guess[w.b] != null ? guess[w.b] : rs, f = (k - lvl[w.a]) / (lvl[w.b] - lvl[w.a]);
+        items.push({ t: null, w: rs + (rt - rs) * f, o: 1e5 + idx[w.a] });
+      });
+      items.sort(function (x, y) { return x.w - y.w || x.o - y.o; });
       let last = -1;
-      c.forEach(function (t) { const r = Math.max(want[t.id], last + 1); row[t.id] = r; last = r; });
+      items.forEach(function (m) { const r = Math.max(m.w, last + 1); last = r; if (m.t) row[m.t.id] = r; });
     }
-    maxN = Math.max(maxN, c.length);
+    b.tasks.forEach(function (t) { guess[t.id] = row[t.id]; });
   }
   const nodes = b.tasks.map(function (t) {
     const i = an.info[t.id], late = !i.done && t.dueDate && t.dueDate < todayStr();
@@ -2827,7 +2885,7 @@ function flowChart(b, an, viewOnly) {
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۴ · ه';
+const APP_VER = '۱۴۰۵/۰۹/۲۴ · ز';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
