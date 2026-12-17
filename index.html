@@ -835,7 +835,8 @@ function addTask(mid) {
   if (!title) return;
   const note = (d.note || '').trim();
   const due = /^\d{4}-\d{2}-\d{2}$/.test(d.due || '') ? d.due : '';
-  S.drafts['t' + mid] = { title: '', note: '', due: '' }; delete S.drafts['jp' + mid];
+  const proj = d.proj || '';
+  S.drafts['t' + mid] = { title: '', note: '', due: '', proj: proj }; delete S.drafts['jp' + mid];
   render();
   const f = document.getElementById('tt-' + mid);
   if (f) f.focus();
@@ -843,8 +844,9 @@ function addTask(mid) {
     S.lastOwnAdd = Date.now();
     const row = { title: title, note: note, member_id: mid, position: Date.now(), status: 'todo', created_by: S.me.id };
     if (due) row.due_date = due;
+    if (proj) { row.id = newId(); row.project_id = proj; row.est_days = 1; }
     return sb.from('tasks').insert(row).then(ok)
-      .then(function () { return loadTasks(); });
+      .then(function () { return proj ? Promise.all([loadTasks(), loadBoards()]) : loadTasks(); });
   });
 }
 /* member: send for review, or take it back */
@@ -1573,6 +1575,9 @@ function taskForm(mid) {
       jalaliPicker(mid, d),
       h('div', { class: 'chips' }, chip('امروز', plusDays(0)), chip('فردا', plusDays(1)), chip('۳ روز دیگر', plusDays(3)), chip('یک هفته دیگر', plusDays(7)), d.due ? chip('بدون مهلت', '') : null),
       d.due ? h('p', { class: 'meta' }, 'مهلت: ' + fmtDay(d.due)) : null),
+    S.boards.length ? h('div', { class: 'field' }, h('label', { for: 'tp-' + mid }, 'پروژه (اختیاری)'),
+      h('select', { id: 'tp-' + mid, onchange: function (e) { const c = S.drafts['t' + mid] || { title: '', note: '', due: '' }; c.proj = e.target.value; S.drafts['t' + mid] = c; } },
+        [h('option', { value: '' }, 'بدون پروژه')].concat(S.boards.map(function (b) { return h('option', { value: b.id, selected: d.proj === b.id }, b.name); })))) : null,
     h('div', null, h('button', { type: 'submit', class: 'btn primary small' }, icon('plus'), 'افزودن وظیفه')));
 }
 function editForm(t) {
@@ -2420,9 +2425,10 @@ function addProject() {
   guard(function () { return sb.from('projects').insert(row).then(ok).then(function () { return needs.length ? sb.from('project_needs').insert(needs).then(ok) : null; })
     .then(function () { showToast('پروژه ساخته شد.'); return Promise.all([loadBoards(), loadNeeds()]); }); });
 }
+function canDirectDelete(b) { return !!S.me && (isOwnerMe() || b.createdBy === S.me.id || isAbove(b.createdBy)); }
 function removeProject(b) {
   guard(function () { return sb.rpc('project_request_delete', { pid: b.id }).then(ok).then(function (r) {
-    showToast(r.data === 'archived' ? 'پروژه به آرشیو رفت.' : 'درخواست حذف ثبت شد؛ پس از تأیید بالادست به آرشیو می‌رود.');
+    showToast(r.data === 'archived' ? 'پروژه به آرشیو رفت و به مسئول پروژه خبر داده شد؛ از تب «آرشیو پروژه‌ها» می‌شود برگرداند.' : 'درخواست حذف ثبت شد؛ پس از تأیید بالادست به آرشیو می‌رود.');
     return Promise.all([loadBoards(), loadTasks(), loadArchive()]); }); });
 }
 function decideProjectDelete(r, approve) {
@@ -2437,7 +2443,8 @@ function loadArchive() {
     if (!S.me || S.me.id !== uid) return;
     if (rs[0].error) { S.arLoaded = true; return; }
     const arch = (rs[0].data || []).map(function (x) { return { id: x.id, name: String(x.name || ''), note: String(x.note || ''), createdBy: x.created_by || '', leadId: x.lead_id || '', at: ms(x.archived_at) || 0, by: x.archived_by || '', edit: !!x.edit, tasks: Number(x.tasks) || 0 }; });
-    const pdr = (rs[1].error ? [] : rs[1].data || []).map(function (x) { return { id: x.id, projectId: x.project_id, name: String(x.project_name || ''), by: x.requested_by, status: x.status, at: ms(x.created_at) || 0 }; });
+    const pdr = (rs[1].error ? [] : rs[1].data || []).map(function (x) { return { id: x.id, projectId: x.project_id, name: String(x.project_name || ''), by: x.requested_by, status: x.status, at: ms(x.created_at) || 0, decidedBy: x.decided_by || '', lead: x.lead_id || '' }; });
+    notifyDeleted(pdr, uid);
     const pend = {}; pdr.forEach(function (d) { if (d.status === 'pending') pend[d.id] = d; });
     if (S.pdrSeen) Object.keys(pend).forEach(function (id) {
       if (S.pdrSeen[id]) return; const d = pend[id];
@@ -2448,6 +2455,15 @@ function loadArchive() {
     const was = S.arLoaded; S.arLoaded = true;
     if (next !== cur) { S.archive = arch; S.pdr = pdr; render(); } else if (!was) render();
   }).catch(function () {}).then(function () { loadingAr = false; });
+}
+/* خبر به مسئول پروژه وقتی بالادست پروژه را حذف (آرشیو) کرد؛ هر خبر فقط یک بار (در همین مرورگر) نشان داده می‌شود */
+function notifyDeleted(pdr, uid) {
+  let seen = null, key = 'karrah_pdseen_' + uid;
+  try { seen = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { seen = null; }
+  const first = !Array.isArray(seen); if (first) seen = [];
+  const mine = pdr.filter(function (d) { return d.status === 'approved' && d.lead === uid && d.decidedBy && d.decidedBy !== uid; });
+  mine.forEach(function (d) { if (seen.indexOf(d.id) < 0) { seen.push(d.id); if (!first) alertUser(nameOf(d.decidedBy) + ' پروژهٔ «' + d.name + '» را که مسئولش شما بودید حذف کرد. از تب «آرشیو پروژه‌ها» می‌شود برگرداند.', 'pdel-' + d.id); } });
+  try { localStorage.setItem(key, JSON.stringify(seen.slice(-100))); } catch (e) {}
 }
 function canDecideDel(r) { return !!S.me && r.by !== S.me.id && (isOwnerMe() || isAbove(r.by)); }
 function pendingDelete(pid) { return S.pdr.filter(function (r) { return r.projectId === pid && r.status === 'pending'; })[0] || null; }
@@ -2880,7 +2896,7 @@ function flowChart(b, an, viewOnly) {
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۶ · الف';
+const APP_VER = '۱۴۰۵/۰۹/۲۶ · ج';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
@@ -2951,21 +2967,24 @@ function taskGraphView() {
       if (!S.tgSel || !open.some(function (t) { return t.id === S.tgSel; })) S.tgSel = open[0].id;
       const t = S.tasks.filter(function (x) { return x.id === S.tgSel; })[0], bt = byId[S.tgSel];
       const d = S.drafts['tg' + t.id] || (S.drafts['tg' + t.id] = { title: t.title, days: t.estDays || '' });
-      if (!S.snaps['tg' + t.id]) S.snaps['tg' + t.id] = { title: t.title, days: t.estDays || 0 };
+      if (!S.snaps['tg' + t.id]) S.snaps['tg' + t.id] = { title: t.title, days: t.estDays || 0, member: t.memberId };
       const autoSave = function () {
         const title = (d.title || '').trim(); if (!title) { alertUser('عنوان را بنویسید.'); return; }
-        const days = Math.max(0, Math.min(365, parseInt(d.days, 10) || 0)); delete S.drafts['tg' + t.id];
+        const dn = parseInt(d.days, 10), days = dn >= 1 ? Math.min(365, dn) : null; delete S.drafts['tg' + t.id];
         guard(function () { return upd(t.id, { title: title, est_days: days }).then(function () { showToast('ذخیره شد.'); return loadBoards(); }); });
       };
       out.push(h('section', { class: 'card form', id: 'tg-edit' }, h('strong', null, 'ویرایش وظیفه'), h('p', { class: 'sub' }, 'تغییرات خودکار و همان لحظه ذخیره می‌شوند؛ اگر نخواستید «بازگرداندن به حالت اول» را بزنید.'),
         h('div', { class: 'field' }, h('label', { for: 'tg-sel' }, 'کدام وظیفه؟'),
           h('select', { id: 'tg-sel', onchange: function (e) { delete S.snaps['lk' + S.tgSel]; delete S.snaps['tg' + S.tgSel]; S.tgSel = e.target.value; render(); } }, open.map(function (o) { return h('option', { value: o.id, selected: o.id === S.tgSel }, o.title + ' (' + nameOf(o.memberId) + ')'); }))),
+        h('div', { class: 'field' }, h('label', { for: 'tg-who' }, 'این وظیفه را چه کسی انجام می‌دهد؟'),
+          h('select', { id: 'tg-who', onchange: function (e) { const to = e.target.value; if (!to || to === t.memberId) return; guard(function () { return upd(t.id, { member_id: to }).then(function () { showToast('وظیفه به ' + nameOf(to) + ' داده شد.'); return Promise.all([loadTasks(), loadBoards()]); }); }); } },
+            S.users.filter(function (u) { return controls(u.id) || u.id === t.memberId; }).map(function (u) { return h('option', { value: u.id, selected: u.id === t.memberId }, u.name + (u.id === S.me.id ? ' (خودم)' : '')); }))),
         h('div', { class: 'field' }, h('label', { for: 'tg-title' }, 'عنوان'), h('input', { id: 'tg-title', type: 'text', autocomplete: 'off', value: d.title, oninput: function (e) { d.title = e.target.value; }, onchange: autoSave })),
         h('div', { class: 'field' }, h('label', { for: 'tg-days' }, 'زمان تخمینی (روز)'), h('input', { id: 'tg-days', class: 'ltr', type: 'number', min: '0', max: '365', value: d.days, oninput: function (e) { d.days = e.target.value; }, onchange: autoSave })),
         h('div', { class: 'row2' },
           h('button', { type: 'button', class: 'btn small', onclick: function () {
             const sn = S.snaps['tg' + t.id]; if (!sn) return; delete S.drafts['tg' + t.id];
-            guard(function () { return upd(t.id, { title: sn.title, est_days: sn.days }).then(function () { showToast('به حالت اول برگشت.'); return loadBoards(); }); });
+            guard(function () { return upd(t.id, { title: sn.title, est_days: sn.days || null, member_id: sn.member || t.memberId }).then(function () { showToast('به حالت اول برگشت.'); return Promise.all([loadTasks(), loadBoards()]); }); });
           } }, 'بازگرداندن به حالت اول'),
           h('button', { type: 'button', class: 'btn small', onclick: function () { S.tview = 'list'; S.open['m' + t.memberId] = true; render(); } }, 'باز کردن در فهرست (یادداشت، مهلت، اولویت)')),
         taskLinkEditor(t)));
@@ -2985,6 +3004,9 @@ function boardCard(b) {
       h('small', { class: 'meta' }, an.total ? fa(an.doneCount) + ' از ' + fa(an.total) + ' کار تأیید شده' + (finished ? ' · پروژه تمام شد' : an.days ? ' · حدود ' + fa(an.days) + ' روز تا پایان' : '') : 'هنوز کاری ندارد')),
     h('button', { type: 'button', class: 'toggle', 'aria-expanded': String(open), onclick: function () { S.open['pj' + b.id] = !open; render(); } }, open ? 'بستن' : 'باز کردن', icon(open ? 'up' : 'chev')));
   const kids = [head];
+  if (canDel && !pendingDelete(b.id)) kids.push(h('div', { class: 'row2' }, S.armed === 'pj' + b.id
+    ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, canDirectDelete(b) ? 'تأیید انتقال به آرشیو' : 'تأیید ارسال درخواست حذف')
+    : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, icon('trash'), canDirectDelete(b) ? 'حذف پروژه' : 'درخواست حذف')));
   if (an.total) kids.push(bar(an.doneCount / an.total));
   if (an.now.length || an.late.length) {
     kids.push(h('div', { class: 'alert' }, h('strong', null, 'نقاط حیاتی'),
@@ -3074,9 +3096,6 @@ function boardCard(b) {
         canDecideDel(pd) ? h('div', { class: 'row2' },
           h('button', { type: 'button', class: 'btn small danger', onclick: function () { decideProjectDelete(pd, true); } }, 'تأیید حذف (آرشیو)'),
           h('button', { type: 'button', class: 'btn small', onclick: function () { decideProjectDelete(pd, false); } }, 'رد')) : null));
-      else kids.push(h('div', null, S.armed === 'pj' + b.id
-        ? h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, isOwnerMe() ? 'تأیید انتقال به آرشیو' : 'تأیید ارسال درخواست حذف')
-        : h('button', { type: 'button', class: 'btn small danger', onclick: function () { arm('pj' + b.id, function () { removeProject(b); }); } }, icon('trash'), isOwnerMe() ? 'حذف پروژه (به آرشیو می‌رود)' : 'درخواست حذف پروژه (با تأیید بالادست)')));
     }
   }
   return h('article', { class: 'card' }, kids);
