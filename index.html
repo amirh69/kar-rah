@@ -282,7 +282,7 @@ const S = {
 };
 function resetExtra() {
   S.files = []; S.comments = {}; S.dir = []; S.convs = []; S.cmem = []; S.msgs = [];
-  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.pperm = null; S.pkSet = null; S.pkind = 'ready'; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.tview = 'list'; S.tgPerson = ''; S.tgHide = false; S.tgSel = ''; S.snaps = {}; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
+  S.boards = []; S.bLoaded = false; S.reqs = []; S.rLoaded = false; S.groups = []; S.grpSel = {}; S.grpEdit = null; S.stock = []; S.sLoaded = false; S.sperm = null; S.pperm = null; S.pkSet = null; S.pkind = 'ready'; S.permRows = []; S.chatGrants = []; S.archive = []; S.pdr = []; S.arLoaded = false; S.pdrSeen = null; S.tabGrants = []; S.tgLoaded = false; S.tview = 'list'; S.pview = 'list'; S.tgPerson = ''; S.tgHide = false; S.tgSel = ''; S.snaps = {}; S.skSet = null; S.needs = []; S.docs = []; S.docProjs = []; S.dLoaded = false; S.ddr = []; S.dAccess = {}; S.docSeen = null; S.stockImport = null; S.tabOrder = null; S.tabDrag = false; S.cLoaded = false; S.chatErr = false; S.chatOpen = null; S.viewer = null; S.seen = {}; S.seenInit = false;
 }
 let channel = null, poll = null;
 const ownTouch = {};
@@ -949,8 +949,10 @@ function reqBadge() { return S.me ? S.reqs.filter(function (r) { return r.recipi
 function tabStoreKey() { return 'karrah-tabs-' + (S.me ? S.me.id : ''); }
 function readTabOrder() { try { const a = JSON.parse(localStorage.getItem(tabStoreKey()) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function writeTabOrder(a) { try { if (a && a.length) localStorage.setItem(tabStoreKey(), JSON.stringify(a)); else localStorage.removeItem(tabStoreKey()); } catch (e) {} }
+/* تب «پروژه‌ها» نمودار را هم در خود دارد؛ دسترسی «نمودار پروژه‌ها» هم آن را باز می‌کند */
+function tabOk(id) { return id === 'projects' ? (hasTabG('projects') || hasTabG('diagram')) : hasTabG(id); }
 function orderTabs(tabs) {
-  tabs = tabs.filter(function (t) { return hasTabG(t[0]) && (t[0] !== 'products' || canViewProducts()); });
+  tabs = tabs.filter(function (t) { return tabOk(t[0]) && (t[0] !== 'products' || canViewProducts()); });
   tabs = tabs.filter(function (t) { return t[0] === 'stock' ? canViewStock() : t[0] === 'docs' ? !!(S.docProjs && S.docProjs.length) : true; });
   if (!S.tabOrder) S.tabOrder = readTabOrder();
   const pos = {}; S.tabOrder.forEach(function (id, i) { pos[id] = i; });
@@ -1003,10 +1005,11 @@ function tabDragStart(e, id) {
   window.addEventListener('pointercancel', cancel); window.addEventListener('touchmove', stop, { passive: false });
 }
 function nav() {
-  if (S.tgLoaded && !hasTabG(S.tab)) S.tab = 'tasks';
+  if (S.tab === 'diagram') { S.tab = 'projects'; S.pview = 'graph'; }
+  if (S.tgLoaded && !tabOk(S.tab)) S.tab = 'tasks';
   const mgr = isManager(), n = mgr ? S.tasks.filter(reviewable).length : 0, u = unreadTotal(), rb = reqBadge();
-  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['products', 'محصولات'], ['docs', 'اسناد فنی'], ['diagram', 'نمودار پروژه‌ها'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
-    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['products', 'محصولات'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], S.boards.length ? [['diagram', 'نمودار پروژه‌ها']] : [], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
+  const tabs = orderTabs(mgr ? [['tasks', 'وظایف'], ['projects', 'پروژه‌ها'], ['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['products', 'محصولات'], ['docs', 'اسناد فنی'], ['archive', 'آرشیو پروژه‌ها'], ['stats', 'آمار'], ['chart', 'ساختار سازمانی'], ['team', 'تیم' + (isOwnerMe() && S.treq && S.treq.length ? ' (' + fa(S.treq.length) + ')' : '')], ['settings', 'تنظیمات']]
+    : [['tasks', 'کارها']].concat(S.boards.length ? [['projects', 'پروژه‌ها']] : [], [['chat', 'گفتگو'], ['requests', 'درخواست‌ها'], ['stock', 'انبار'], ['products', 'محصولات'], ['docs', 'اسناد فنی'], ['stats', 'آمار من']], [['chart', 'ساختار سازمانی'], ['settings', 'تنظیمات']]));
   return h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'group', 'aria-label': 'بخش‌ها (برای تغییر ترتیب، نگه دارید و بکشید)' }, tabs.map(function (t) {
     let label = t[1];
     if (t[0] === 'tasks' && n) label += ' (' + fa(n) + ' منتظر تأیید)';
@@ -2877,7 +2880,7 @@ function flowChart(b, an, viewOnly) {
   return nodeCanvas((viewOnly ? 'v' : 'p') + b.id + ':', nodes, edges, opts);
 }
 /* ---- تب وظایف: کلید «فهرست | نمودار». فهرست همان قبلی است؛ نمودار همهٔ وظایف را با پیش‌نیازها مثل پروژه‌ها نشان می‌دهد و قابل ویرایش است ---- */
-const APP_VER = '۱۴۰۵/۰۹/۲۴ · ز';
+const APP_VER = '۱۴۰۵/۰۹/۲۶ · الف';
 function tasksTab(listFn) {
   const g = S.tview === 'graph';
   const sw = h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش وظایف' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
@@ -3194,10 +3197,18 @@ function docAccessForm(pr) {
         guard(function () { return sb.rpc('doc_access_set', { pid: pr.id, ids: sel }).then(ok).then(function () { showToast('دسترسی اسناد ذخیره شد.'); return loadDocs(); }); }); } }, 'ذخیره'))) : null);
 }
 
-/* ---------- project diagrams (view only) ---------- */
-function diagramView() {
+/* تب پروژه‌ها: فهرست | نمودار (مثل وظایف) */
+function projectsTab() {
+  const canList = hasTabG('projects'), g = !canList || S.pview === 'graph';
+  const sw = canList ? h('div', { class: 'seg', role: 'group', 'aria-label': 'نحوهٔ نمایش پروژه‌ها' }, [['list', 'فهرست'], ['graph', 'نمودار']].map(function (k) {
+    return h('button', { type: 'button', 'aria-pressed': String((k[0] === 'graph') === g), onclick: function () { S.pview = k[0]; render(); } }, k[1]);
+  })) : null;
+  return (sw ? [h('div', { class: 'row2', style: 'align-items:center' }, h('strong', null, 'نحوهٔ نمایش پروژه‌ها:'), sw)] : []).concat(g ? diagramView(canList && isManager()) : projectsView());
+}
+/* ---------- project diagrams ---------- */
+function diagramView(editable) {
   const out = [h('section', { class: 'sec' }, h('h2', null, 'نمودار پروژه‌ها'),
-    h('p', { class: 'meta' }, 'فقط نمایش است و چیزی در آن تغییر نمی‌کند. برای ویرایش اتصال‌ها و کارها به تب «پروژه‌ها» بروید. روی گوشی با کشیدن انگشت نمودار را جابه‌جا کنید.'))];
+    h('p', { class: 'meta' }, editable ? 'مثل نمودار وظایف: کادرها را جابه‌جا کنید، از دایرهٔ سمت چپ یک کادر بکشید و روی کادر بعدی رها کنید تا پیش‌نیاز ثبت شود، روی سیم بزنید و × را بزنید تا قطع شود. «مرتب‌سازی خودکار» نمودار را خوانا می‌چیند. برای ساختن پروژه یا کار تازه به «فهرست» بروید.' : 'فقط نمایش است و چیزی در آن تغییر نمی‌کند. برای ویرایش اتصال‌ها و کارها به تب «پروژه‌ها» بروید. روی گوشی با کشیدن انگشت نمودار را جابه‌جا کنید.'))];
   if (!S.bLoaded) { out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…')); return out; }
   if (!S.boards.length) { out.push(h('div', { class: 'empty' }, h('p', null, 'هنوز پروژه‌ای نیست.'))); return out; }
   if (S.boards.length > 1) out.push(h('div', { class: 'field' }, h('label', { for: 'dg-sel' }, 'کدام پروژه؟'),
@@ -3210,7 +3221,7 @@ function diagramView() {
       h('p', { class: 'meta' }, 'مسئول پروژه: ' + (b.leadId ? nameOf(b.leadId) : 'نامشخص')),
       h('p', { class: 'meta' }, an.total ? fa(an.doneCount) + ' از ' + fa(an.total) + ' کار تأیید شده' + (finished ? ' · پروژه تمام شد' : an.days ? ' · حدود ' + fa(an.days) + ' روز تا پایان' : '') : 'هنوز کاری ندارد'),
       an.now.length ? h('div', { class: 'alert' }, an.now.map(function (t) { return h('p', null, '⚠ الان جلوی پروژه را گرفته: «' + t.title + '» (' + nameOf(t.memberId) + ')'); })) : null,
-      an.total ? flowChart(b, an, true) : null));
+      an.total ? flowChart(b, an, !editable) : null));
   });
   return out;
 }
@@ -3328,10 +3339,10 @@ function build() {
   else if (S.failed) { /* banner above explains */ }
   else if (isManager()) {
     if (!S.uLoaded || !S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsView() : S.tab === 'archive' ? archiveView() : S.tab === 'diagram' ? diagramView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : tasksTab(managerTasksView)); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'team' ? teamView() : S.tab === 'requests' ? requestsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'projects' ? projectsTab() : S.tab === 'archive' ? archiveView() : S.tab === 'chart' ? chartView() : S.tab === 'chat' ? chatView() : S.tab === 'stats' ? statsView() : tasksTab(managerTasksView)); }
   } else {
     if (!S.tLoaded) out.push(h('p', { class: 'meta' }, 'در حال بارگذاری…'));
-    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsView() : S.tab === 'diagram' && S.boards.length ? diagramView() : tasksTab(memberView)); }
+    else { out.push(nav()); out = out.concat(S.tab === 'profile' ? profileView() : S.tab === 'settings' ? settingsView() : S.tab === 'requests' ? requestsView() : S.tab === 'stats' ? statsView() : S.tab === 'stock' ? stockView('stock') : S.tab === 'products' ? stockView('products') : S.tab === 'docs' ? docsView() : S.tab === 'chat' ? chatView() : S.tab === 'chart' ? chartView() : S.tab === 'projects' && S.boards.length ? projectsTab() : tasksTab(memberView)); }
   }
   out.push(viewerEl());
   { const nb = notifyBanner(); if (nb) out.splice(1, 0, nb); }
